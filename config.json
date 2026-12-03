@@ -1,63 +1,99 @@
 {
- "channel": "Bitsnlogic",
- "myChannel": "@AmanKumar-kz1rn",
- "niche": "hidden reasons behind everyday technology, explained simply for non-programmers",
- "audience": "curious people 16-35 who use tech daily but are not engineers",
+  "channel": "Bitsnlogic",
+  "myChannel": "@AmanKumar-kz1rn",
+  "language": "en",
+  "niche": "hidden reasons behind everyday technology, explained simply for non-programmers",
+  "audience": "curious people 16-35 who use tech daily but are not engineers",
 
- "research": {
-  "mode": "browser",
-  "_mode": "browser = Claude opens YouTube in Chrome and reads the pages (no key). api = YouTube Data API (needs YT_API_KEY).",
-  "showBrowser": false,
-  "_showBrowser": "true = you see the Chrome window while it researches",
-  "_note": "Channels to always check. Leave empty and the agent discovers channels from the searches (saved in data/discovered-channels.json).",
-  "channels": [],
-  "searches": ["why does technology work this way", "hidden reason everyday tech", "how does it actually work tech", "tech facts nobody tells you", "computer myth busted"],
-  "maxDiscover": 4,
-  "maxPages": 14,
-  "lastN": 30,
-  "shortsOnly": true,
-  "maxSeconds": 180,
-  "outlierMultiple": 3
- },
+  "ai": {
+    "provider": "ollama",
+    "endpoint": "http://127.0.0.1:11434",
+    "model": "qwen3.5:4b",
+    "think": false,
+    "timeoutMs": 120000,
+    "retries": 2
+  },
 
- "script": { "targetSeconds": 55, "minWords": 170, "maxWords": 210, "maxRewrites": 2 },
+  "research": {
+    "mode": "browser",
+    "showBrowser": false,
+    "channels": [],
+    "searches": [
+      "why does technology work this way",
+      "hidden reason everyday tech",
+      "how does it actually work tech",
+      "tech facts nobody tells you",
+      "computer myth busted"
+    ],
+    "maxDiscover": 4,
+    "maxPages": 14,
+    "lastN": 30,
+    "shortsOnly": true,
+    "maxSeconds": 180,
+    "outlierMultiple": 3
+  },
 
- "styles": [
-  { "name": "box-world", "flags": {} },
-  { "name": "box-world neon", "flags": { "neon": true } },
-  { "name": "box-world chapters", "flags": { "progress": true, "chapters": true } }
- ],
+  "script": {
+    "targetSeconds": 55,
+    "minWords": 170,
+    "maxWords": 210,
+    "maxRewrites": 2
+  },
 
- "video": {
-  "project": "../tech-shorts",
-  "voice": "af_heart",
-  "maxFixRounds": 2
- },
+  "styles": [
+    { "name": "box-world", "flags": {} },
+    { "name": "box-world neon", "flags": { "neon": true } },
+    { "name": "box-world chapters", "flags": { "progress": true, "chapters": true } }
+  ],
 
- "publish": {
-  "platforms": ["youtube"],
-  "postTime": "00:00",
-  "notBefore": "2026-12-12",
-  "_notBefore": "First day the agent may schedule (e08-e20 already fill the calendar up to 11 Dec). Each new video takes the next free day.",
-  "_postTime": "Local time the video goes public. The reel uses 19:00 (when followers are most active). You chose 12:00 AM before.",
-  "madeForKids": false,
-  "requireApproval": true
- },
+  "video": {
+    "aspect": "9:16",
+    "ttsProvider": "say",
+    "voice": {
+      "en": "Samantha",
+      "hi": "Lekha"
+    },
+    "maxFixRounds": 2
+  },
 
- "reply": {
-  "autoPost": false,
-  "_autoPost": "false = replies are drafted into data/reply-drafts.json for you to check; true = posted automatically",
-  "guideKeyword": "AGENT",
-  "guideLink": "",
-  "voiceSample": "Friendly, short, a bit nerdy. Lowercase is fine. Never salesy. Max 2 sentences."
- },
+  "publish": {
+    "platforms": ["youtube"],
+    "postTime": "00:00",
+    "notBefore": "2026-12-12",
+    "madeForKids": false,
+    "requireApproval": true
+  },
 
- "analytics": {
-  "checkAfterDays": 3,
-  "normalOverLast": 10,
-  "hitMultiple": 3,
-  "flopMultiple": 0.5
- },
+  "reply": {
+    "autoPost": false,
+    "guideKeyword": "AGENT",
+    "guideLink": "",
+    "voiceSample": "Friendly, short, a bit nerdy. Lowercase is fine. Never salesy. Max 2 sentences."
+  },
 
- "models": { "text": "sonnet", "video": "opus" }
+  "analytics": {
+    "checkAfterDays": 3,
+    "normalOverLast": 10,
+    "hitMultiple": 3,
+    "flopMultiple": 0.5
+  },
+
+  "channels": {
+    "bitsnlogic-hi": {
+      "channel": "Bitsnlogic Hindi",
+      "language": "hi",
+      "niche": "रोज़मर्रा की तकनीक के पीछे छुपे कारण, आम लोगों के लिए आसान हिंदी में",
+      "audience": "16-35 उम्र के जिज्ञासु दर्शक जो रोज़ तकनीक इस्तेमाल करते हैं",
+      "research": {
+        "searches": [
+          "technology facts hindi shorts",
+          "kaise kaam karta hai tech hindi"
+        ]
+      },
+      "video": {
+        "aspect": "9:16",
+        "voice": { "hi": "Lekha" }
+      }
+    }
+  }
 }

@@ -78,6 +78,7 @@ a{color:var(--blue)}
   <span class="pill" id="k-login">YouTube login</span>
   <span class="pill" id="k-tg">Telegram</span>
   <span class="sp"></span>
+  <select id="channel" title="Channel"></select>
   <select id="date" title="Daily run"></select>
   <button id="b-plan" title="Research → fact-checked script">Plan</button>
   <button id="b-tick" title="Publish if approved, replies, analytics">Tick</button>
@@ -171,7 +172,7 @@ stage.onclick=()=>close();
 document.getElementById("z+").onclick=()=>{view.s*=1.15;apply()};document.getElementById("z-").onclick=()=>{view.s/=1.15;apply()};
 document.getElementById("zfit").onclick=fit;addEventListener("resize",fit);
 
-let S=null,sel=null,pinnedDate=null;
+let S=null,sel=null,pinnedDate=null,activeChannel="default";
 function statusOf(id){
   const r=S.run;
   if(PIPE.includes(id)){
@@ -225,12 +226,14 @@ function render(){
   const k=(id,on)=>{const e=document.getElementById(id);e.classList.toggle("on",on);e.classList.toggle("off",!on)};
   k("k-yt",S.keys.youtubeKey);k("k-login",S.keys.youtubeLogin);k("k-tg",S.keys.telegram);
   document.getElementById("k-lang").textContent=`${String(S.config.language||"en").toUpperCase()} · ${S.config.aspect||"9:16"}`;
+  const cs=document.getElementById("channel");const chs=S.channels||["default"];
+  if(cs.options.length!==chs.length)cs.innerHTML=chs.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join("");cs.value=activeChannel;
   const ds=document.getElementById("date");const opts=[...S.runs].reverse();
   if(ds.options.length!==opts.length)ds.innerHTML=opts.map(d=>`<option>${d}</option>`).join("");ds.value=S.date;
   const L=document.getElementById("log"),atBottom=L.scrollTop+L.clientHeight>=L.scrollHeight-10;
   L.innerHTML=(S.run.log||[]).map(l=>`<div class="${/FAILED/.test(l)?"f":/passed|built|approved|scheduled|video:/.test(l)?"ok":""}">${esc(l)}</div>`).join("")||'<div class="empty">No run yet today. Press ▶ Run, or Plan to draft & verify a script.</div>';
   if(atBottom)L.scrollTop=L.scrollHeight;
-  for(const c of["plan","run","tick"])document.getElementById("b-"+c).disabled=S.busy.includes(c);
+  for(const c of["plan","run","tick"])document.getElementById("b-"+c).disabled=S.busy.includes(activeChannel+":"+c);
   if(sel)fill(sel,true);
 }
 async function pollHealth(){
@@ -242,11 +245,12 @@ async function pollHealth(){
     e.textContent=h.ai?.ok?`Ollama ${h.ai.requiredModel}`:"Ollama offline";
   }catch{}
 }
-async function poll(){try{S=await (await fetch("/api/state"+(pinnedDate?"?date="+pinnedDate:""))).json();render()}catch{}}
+async function poll(){try{const q=new URLSearchParams({channel:activeChannel});if(pinnedDate)q.set("date",pinnedDate);S=await (await fetch("/api/state?"+q)).json();render()}catch{}}
+document.getElementById("channel").onchange=e=>{activeChannel=e.target.value;pinnedDate=null;poll()};
 document.getElementById("date").onchange=e=>{pinnedDate=e.target.value===S.runs.at(-1)?null:e.target.value;poll()};
 for(const c of["plan","run","tick"])document.getElementById("b-"+c).onclick=async()=>{
   if(c==="run"&&!confirm("Start the full local pipeline?"))return;
-  await postAPI("/api/cmd?c="+c);setTimeout(poll,800)};
+  await postAPI("/api/cmd?c="+c+"&channel="+encodeURIComponent(activeChannel));setTimeout(poll,800)};
 
 const D=document.getElementById("drawer");let lastHTML="";
 function open(id){sel=id;fill(id);D.classList.add("open");render()}
@@ -283,8 +287,8 @@ function fill(id,refresh){
   }
   if(refresh&&h===lastHTML)return;
   lastHTML=h;document.getElementById("dr-b").innerHTML=h;
-  const a=document.getElementById("appr");if(a)a.onclick=async()=>{await postAPI("/api/approve?ep="+r.episode);await postAPI("/api/cmd?c=tick");poll()};
-  const rj=document.getElementById("rejc");if(rj)rj.onclick=async()=>{await postAPI("/api/reject?ep="+r.episode);poll()};
+  const a=document.getElementById("appr");if(a)a.onclick=async()=>{await postAPI("/api/approve?ep="+r.episode+"&channel="+encodeURIComponent(activeChannel));await postAPI("/api/cmd?c=tick&channel="+encodeURIComponent(activeChannel));poll()};
+  const rj=document.getElementById("rejc");if(rj)rj.onclick=async()=>{await postAPI("/api/reject?ep="+r.episode+"&channel="+encodeURIComponent(activeChannel));poll()};
 }
 addEventListener("keydown",e=>{if(e.key==="Escape")close()});
 fit();poll();pollHealth();setInterval(poll,2000);setInterval(pollHealth,15000);

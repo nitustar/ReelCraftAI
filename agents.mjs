@@ -3,7 +3,7 @@
 import { readFileSync, existsSync, writeFileSync, statSync, mkdirSync, copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { ask } from "./lib/llm.mjs";
-import { cfg, ROOT, DATA, hookBank, contentMap, lessons, posted, readJSON, writeJSON } from "./lib/store.mjs";
+import { cfg, ROOT, channelDataDir, getActiveChannel, hookBank, contentMap, lessons, posted, readJSON, writeJSON } from "./lib/store.mjs";
 import { runBrowserResearch, runApiResearch, median } from "./lib/research.mjs";
 import { verifyScript } from "./lib/factcheck.mjs";
 import { buildEpisodeVideo, extractCoverFrame } from "./lib/video/engine.mjs";
@@ -13,21 +13,25 @@ import * as tg from "./lib/telegram.mjs";
 
 const prompt = (name, vars) =>
   readFileSync(join(ROOT, "prompts", name + ".md"), "utf8").replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k] ?? "");
-const outDir = () => join(DATA, "out");
-const scriptsPath = () => join(DATA, "scripts.json");
+const chDir = () => channelDataDir(getActiveChannel());
+const outDir = () => join(chDir(), "out");
+const scriptsPath = () => join(chDir(), "scripts.json");
 const words = (lines) => lines.join(" ").replace(/\[([^|\]]+)\|[^\]]+\]/g, "$1").split(/\s+/).filter(Boolean).length;
 const shown = (lines) => lines.map((l, i) => `${i}: ${l}`).join("\n");
+const langInstruction = (lang) =>
+  String(lang || "en").toLowerCase().startsWith("hi")
+    ? "Language: Hindi (Devanagari script only, natural conversational Hindi). Keep technical acronyms like GPS/USB/WiFi readable."
+    : "Language: English (simple, conversational spoken English).";
 
 // 1. RESEARCH: last N uploads of each niche channel -> outliers (views >= multiple x that channel's median)
-// mode "browser": Playwright opens YouTube in Chrome and scrapes real view counts.
-// mode "api": YouTube Data API (needs YT_API_KEY).
 export async function research(s) {
   const c = cfg().research;
-  if ((c.mode || "browser") === "browser") return runBrowserResearch(s);
-  return runApiResearch(s);
+  const channelId = getActiveChannel();
+  if ((c.mode || "browser") === "browser") return runBrowserResearch(s, { channelId });
+  return runApiResearch(s, { channelId });
 }
 
-const channelStatsPath = () => join(DATA, "channel-stats.json");
+const channelStatsPath = () => join(chDir(), "channel-stats.json");
 const ourPerformance = () => {
   const st = readJSON(channelStatsPath(), null);
   if (!st) return "(unknown yet)";
@@ -40,7 +44,8 @@ const ourPerformance = () => {
 export async function hooks(s) {
   if (!s.outliers?.length) return s.note("hooks: no outliers today, bank unchanged");
   const bank = hookBank.get();
-  const r = await ask(prompt("hooks", { niche: cfg().niche,
+  const language = s.language || cfg().language || "en";
+  const r = await ask(prompt("hooks", { niche: cfg().niche, languageInstruction: langInstruction(language),
     outliers: s.outliers.map((o) => `- "${o.title}" (${o.channel}, ${o.views.toLocaleString()} views, ${o.multiple}x normal) ${o.description?.slice(0, 160) || ""}`).join("\n"),
     bank: bank.slice(-40).map((b) => "- " + b.hook).join("\n") || "(empty)" }), {
     schema: { type: "object", required: ["hooks"], properties: { hooks: { type: "array", items: { type: "object", required: ["hook", "type", "sourceTitle", "topic"],
@@ -72,11 +77,15 @@ export async function strategy(s) {
 // 4 + 5. SCRIPT -> FACT CHECK loop (a flagged claim sends it back for a rewrite)
 export async function script(s, feedback = "") {
   const bank = hookBank.get();
+  const language = s.language || cfg().language || "en";
+  const defaultHook = language.startsWith("hi")
+    ? "आप इसे रोज़ इस्तेमाल करते हैं, पर क्या आपने कभी सोचा है यह काम कैसे करता है?"
+    : "You do this every day. So why does nobody know how it works?";
   const hook = feedback && s.script ? { hook: s.script.hook, type: s.script.hookType }
     : bank.length ? [...bank].sort((a, b) => (b.multiple || 0) - (a.multiple || 0))[Math.floor(Math.random() * Math.min(5, bank.length))]
-    : { hook: "You do this every day. So why does nobody know how it works?", type: "Question" };
+    : { hook: defaultHook, type: "Question" };
   const c = cfg().script;
-  const r = await ask(prompt("script", { channel: cfg().channel, topic: s.topic.topic, angle: s.topic.angle, twist: s.topic.twist,
+  const r = await ask(prompt("script", { channel: cfg().channel, languageInstruction: langInstruction(language), topic: s.topic.topic, angle: s.topic.angle, twist: s.topic.twist,
     hook: hook.hook, hookType: hook.type, ...c, lessons: lessons.get().map((l) => "- " + l.lesson).join("\n") || "(none yet)",
     feedback: feedback ? `\nREVISION. Here is the last draft:\n${shown(s.script.lines)}\n\nThe fact checker flagged these. Change ONLY the flagged lines, using the suggested wording or softer wording the source supports (or cut the claim). Keep every other line, the slug and the title exactly the same. Do not add new facts. The whole script must stay within ${c.maxWords} words (it is ${words(s.script.lines)} now), so make fixed lines shorter, not longer.\n${feedback}` : "" }), {
     schema: { type: "object", required: ["slug", "title", "lines"], properties: { slug: { type: "string", description: "kebab-case, 2-3 words" },
@@ -115,8 +124,8 @@ export async function video(s) {
     s.episode = "e" + String(n).padStart(2, "0");
   }
   const conf = cfg();
-  const language = conf.language || "en";
-  const aspect = conf.video?.aspect || "9:16";
+  const language = s.language || conf.language || "en";
+  const aspect = s.aspect || conf.video?.aspect || "9:16";
   S[s.episode] = { slug: s.script.slug, title: s.script.title, lines: s.script.lines, language, aspect };
   writeJSON(scriptsPath(), S);
   s.note(`video: building ${s.episode} locally (${language}, ${aspect}, style=${s.style?.name || "box-world"})...`);
@@ -174,7 +183,8 @@ export async function framecheck(s) {
 
 // 9. COVER + CAPTION: title, description, tags, pinned comment, best frame as cover
 export async function cover(s) {
-  const r = await ask(prompt("caption", { channel: cfg().channel, script: shown(s.script.lines),
+  const language = s.language || cfg().language || "en";
+  const r = await ask(prompt("caption", { channel: cfg().channel, languageInstruction: langInstruction(language), script: shown(s.script.lines),
     pastTitles: posted.get().slice(-6).map((p) => p.title).join(" / ") || "(none)",
     guide: cfg().reply.guideLink ? `. End it with: Comment "${cfg().reply.guideKeyword}" and I'll send you the guide.` : "" }), {
     schema: { type: "object", required: ["title", "description", "tags", "coverLine", "pinnedComment"], properties: { title: { type: "string" }, description: { type: "string" },
@@ -192,13 +202,14 @@ export async function cover(s) {
 
 // 10. APPROVAL: "Today's reel is ready. Post it at 7pm?" -> you tap yes
 export async function approval(s) {
+  const channelId = getActiveChannel();
   if (!cfg().publish.requireApproval) return (s.approved = true);
   if (!s.asked) {
     await tg.askApproval(s.episode, { video: s.videoFile, cover: s.coverFile,
-      text: `Today's Short is ready: ${s.meta.title}\nPosts at ${cfg().publish.postTime}. Approve?\n\nHook: ${s.script.lines[0]}\nFact check: ${s.factcheck && !s.factcheck.flags.some((f) => f.severity === "major") ? `passed (${s.factcheck.sources.length} sources)` : "see log"}` });
+      text: `[${cfg().channel}] Today's video is ready: ${s.meta.title}\nPosts at ${cfg().publish.postTime}. Approve?\n\nHook: ${s.script.lines[0]}\nFact check: ${s.factcheck && !s.factcheck.flags.some((f) => f.severity === "major") ? `passed (${s.factcheck.sources.length} sources)` : "see log"}` }, { channelId });
     s.asked = true; s.save();
   }
-  const v = await tg.checkApproval(s.episode);
+  const v = await tg.checkApproval(s.episode, { channelId });
   if (v === "ok") { s.approved = true; s.rejected = false; s.note("approval: approved"); }
   else if (v === "reject") { s.rejected = true; s.approved = false; s.note("approval: rejected by creator"); }
   else if (v?.startsWith("edit:")) { s.editRequest = v.slice(5); s.note("approval: edit requested: " + s.editRequest); }
@@ -218,12 +229,13 @@ export function nextPostTime() {
   return d.toISOString();
 }
 export async function publish(s) {
+  const channelId = getActiveChannel();
   if (cfg().publish.requireApproval && !s.approved) {
     throw new Error("Refusing to publish without explicit creator approval.");
   }
   const at = nextPostTime();
-  const language = cfg().language || "en";
-  if (cfg().publish.platforms.includes("youtube") && !yt.hasOAuth()) {
+  const language = s.language || cfg().language || "en";
+  if (cfg().publish.platforms.includes("youtube") && !yt.hasOAuth(channelId)) {
     // No YouTube login yet: hand-upload pack (video + paste-ready metadata) instead of failing.
     const q = join(outDir(), "upload-queue"); mkdirSync(q, { recursive: true });
     const base = `${s.episode}-${s.script.slug}`;
@@ -239,10 +251,11 @@ export async function publish(s) {
       publishAt: at,
       madeForKids: cfg().publish.madeForKids,
       defaultLanguage: language,
+      channelId,
     });
-    if (s.coverFile && existsSync(s.coverFile)) await yt.setThumbnail(id, s.coverFile).catch(() => {});
+    if (s.coverFile && existsSync(s.coverFile)) await yt.setThumbnail(id, s.coverFile, { channelId }).catch(() => {});
     if (s.meta?.pinnedComment) {
-      await yt.postTopLevelComment(id, s.meta.pinnedComment).catch((e) =>
+      await yt.postTopLevelComment(id, s.meta.pinnedComment, { channelId }).catch((e) =>
         s.note(`publish: pinned comment deferred (${e.message.slice(0, 80)})`)
       );
     }
@@ -254,45 +267,48 @@ export async function publish(s) {
     style: s.style.name, youtubeId: s.youtubeId, postAt: at, pinnedComment: s.meta.pinnedComment }]);
   const map = contentMap.get(), m = map.find((x) => x.status === "today" && x.topic.toLowerCase() === s.topic.topic.toLowerCase()) || map.find((x) => x.status === "today");
   if (m) { m.status = "made"; m.episode = s.episode; contentMap.set(map); }
-  await tg.notify(s.manualUpload ? `Ready to upload by hand: ${s.meta.title}\n${s.manualUpload}` : `Scheduled: ${s.meta.title} (${new Date(at).toLocaleString()})`);
+  await tg.notify(s.manualUpload ? `Ready to upload by hand: ${s.meta.title}\n${s.manualUpload}` : `Scheduled: ${s.meta.title} (${new Date(at).toLocaleString()})`, { channelId });
 }
 
 // 12. REPLY: answer comments in your voice; keyword comments get the guide link
 export async function replies() {
-  if (!yt.hasOAuth()) return console.log("  reply: not signed in to YouTube, skipped");
-  const r = cfg().reply, drafts = readJSON(join(DATA, "reply-drafts.json"), []);
+  const channelId = getActiveChannel();
+  if (!yt.hasOAuth(channelId)) return console.log("  reply: not signed in to YouTube, skipped");
+  const r = cfg().reply, language = cfg().language || "en";
+  const draftsPath = join(chDir(), "reply-drafts.json");
+  const drafts = readJSON(draftsPath, []);
   for (const p of posted.get().filter((x) => x.youtubeId && new Date(x.postAt) < new Date()).slice(-7)) {
-    const fresh = (await yt.commentThreads(p.youtubeId)).filter((c) => !c.myReply && !drafts.some((d) => d.id === c.id));
+    const fresh = (await yt.commentThreads(p.youtubeId, { channelId })).filter((c) => !c.myReply && !drafts.some((d) => d.id === c.id));
     if (!fresh.length) continue;
-    const out = await ask(prompt("reply", { channel: cfg().channel, voice: r.voiceSample, title: p.title,
+    const out = await ask(prompt("reply", { channel: cfg().channel, languageInstruction: langInstruction(language), voice: r.voiceSample, title: p.title,
       guideRule: r.guideLink ? `If a comment contains "${r.guideKeyword}", thank them and give this link: ${r.guideLink}` : "",
       comments: fresh.map((c) => `[${c.id}] ${c.author}: ${c.text}`).join("\n") }), {
       schema: { type: "object", required: ["replies"], properties: { replies: { type: "array", items: { type: "object", required: ["id", "skip", "reply"],
         properties: { id: { type: "string" }, skip: { type: "boolean" }, reply: { type: "string" } } } } } } });
     for (const x of out.replies.filter((y) => !y.skip)) {
       const c = fresh.find((f) => f.id === x.id); if (!c) continue;
-      if (r.autoPost) await yt.reply(x.id, x.reply);
+      if (r.autoPost) await yt.reply(x.id, x.reply, { channelId });
       drafts.push({ id: x.id, video: p.title, comment: c.text, reply: x.reply, posted: r.autoPost, at: new Date().toISOString() });
     }
     console.log(`  reply: ${p.title}: ${out.replies.filter((y) => !y.skip).length} replies ${r.autoPost ? "posted" : "drafted"}`);
   }
-  writeJSON(join(DATA, "reply-drafts.json"), drafts);
+  writeJSON(draftsPath, drafts);
 }
 
 // 13 + 14. ANALYTICS after N days -> hit: 3 new hooks to remake it / flop: one lesson -> content map
 export async function analytics() {
-  const a = cfg().analytics, list = posted.get(), login = yt.hasOAuth();
+  const channelId = getActiveChannel();
+  const a = cfg().analytics, list = posted.get(), login = yt.hasOAuth(channelId);
   const due = list.filter((p) => !p.checked && Date.now() - new Date(p.postAt) > a.checkAfterDays * 864e5);
   if (!due.length) return console.log("  analytics: nothing due");
-  // With login: YouTube Analytics API. Without: public view counts the research agent read off our Shorts tab today.
   const pub = readJSON(channelStatsPath(), null);
-  const recent = login ? await yt.lastUploads((await yt.myChannel()).uploads, a.normalOverLast + 5, true) : null;
+  const recent = login ? await yt.lastUploads((await yt.myChannel({ channelId })).uploads, a.normalOverLast + 5, true, { channelId }) : null;
   const norm = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   for (const p of due) {
     let views, normal, st = null;
     if (login && p.youtubeId) {
       normal = median(recent.filter((v) => v.id !== p.youtubeId).slice(0, a.normalOverLast).map((v) => v.views)) || 1;
-      st = await yt.videoAnalytics(p.youtubeId, p.postAt.slice(0, 10)).catch(() => null);
+      st = await yt.videoAnalytics(p.youtubeId, p.postAt.slice(0, 10), { channelId }).catch(() => null);
       views = st?.views ?? recent.find((v) => v.id === p.youtubeId)?.views;
     } else {
       const v = pub?.shorts.find((x) => norm(x.title) === norm(p.title) || norm(x.title).includes(norm(p.title)));
@@ -310,7 +326,7 @@ export async function analytics() {
         schema: { type: "object", required: ["hooks"], properties: { hooks: { type: "array", items: { type: "object", required: ["hook", "type"], properties: { hook: { type: "string" }, type: { type: "string" } } } } } } });
       hookBank.set([...hookBank.get(), ...r.hooks.map((h) => ({ ...h, sourceTitle: "OUR HIT: " + p.title, multiple: p.multiple, added: new Date().toISOString().slice(0, 10) }))]);
       contentMap.set([...contentMap.get(), { topic: p.topic + " (remake)", status: "remix", proof: `our ${p.episode} did ${p.multiple}x`, hooks: r.hooks }]);
-      await tg.notify(`HIT: ${p.title} = ${p.multiple}x your normal. Queued a remake with 3 new hooks.`);
+      await tg.notify(`HIT: ${p.title} = ${p.multiple}x your normal. Queued a remake with 3 new hooks.`, { channelId });
     } else if (p.multiple <= a.flopMultiple) {
       p.result = "flop";
       const r = await ask(prompt("lesson", { multiple: p.multiple, flop: `${p.title} | hook: ${p.hook} (${p.hookType}) | style: ${p.style}`,
@@ -318,7 +334,7 @@ export async function analytics() {
         lessons: lessons.get().map((l) => "- " + l.lesson).join("\n") || "(none)" }), {
         schema: { type: "object", required: ["lesson"], properties: { lesson: { type: "string" } } } });
       lessons.set([...lessons.get(), { lesson: r.lesson, from: p.episode, date: new Date().toISOString().slice(0, 10) }]);
-      await tg.notify(`Flop: ${p.title} = ${p.multiple}x. Lesson saved: ${r.lesson}`);
+      await tg.notify(`Flop: ${p.title} = ${p.multiple}x. Lesson saved: ${r.lesson}`, { channelId });
     } else p.result = "normal";
   }
   posted.set(list);

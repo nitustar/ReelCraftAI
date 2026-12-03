@@ -1,4 +1,5 @@
-Write the YouTube Shorts metadata for this video on "{{channel}}".
+Write the YouTube metadata for this video on "{{channel}}".
+{{languageInstruction}}
 
 Script:
 {{script}}

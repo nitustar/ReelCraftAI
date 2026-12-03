@@ -1,4 +1,5 @@
 Write a YouTube Shorts script for "{{channel}}".
+{{languageInstruction}}
 
 Topic: {{topic}}
 Angle: {{angle}}
@@ -10,12 +11,12 @@ Rules (from our production guide):
 - Line 0 = HOOK, 4-5 seconds: an impossible or personal claim, then a question.
 - Lines 1-2 put the viewer inside the problem with a physical picture.
 - Lines 3-8: the mechanism, one tiny visual step per line.
-- Around line 9: the TWIST ("But here's the part everybody gets wrong.").
+- Around line 9: the TWIST ("But here's the part everybody gets wrong." or natural equivalent in target language).
 - Then proof / consequence.
 - Last line is a half sentence that runs straight back into line 0 so the video loops.
-- Simple spoken words, talk to "you", concrete numbers, sound words ("Clunk." "Nope.").
+- Simple spoken words, talk to "you", concrete numbers, sound words.
 - Never claim more than a source says. Use "researchers found", "the main suspect".
-- Markup: [spoken|SHOWN] when a word is said differently than shown: [G P S|GPS], [nineteen eighty one|1981]. Write a lone letter A as [eigh|A].
+- Markup: [spoken|SHOWN] when a word is said differently than shown: [G P S|GPS], [nineteen eighty one|1981].
 - No brand logos; brand names only as words.
 
 Lessons from our own data (obey these):
