@@ -199,7 +199,8 @@ export async function approval(s) {
     s.asked = true; s.save();
   }
   const v = await tg.checkApproval(s.episode);
-  if (v === "ok") { s.approved = true; s.note("approval: approved"); }
+  if (v === "ok") { s.approved = true; s.rejected = false; s.note("approval: approved"); }
+  else if (v === "reject") { s.rejected = true; s.approved = false; s.note("approval: rejected by creator"); }
   else if (v?.startsWith("edit:")) { s.editRequest = v.slice(5); s.note("approval: edit requested: " + s.editRequest); }
   else s.note("approval: still waiting");
 }
@@ -217,7 +218,11 @@ export function nextPostTime() {
   return d.toISOString();
 }
 export async function publish(s) {
+  if (cfg().publish.requireApproval && !s.approved) {
+    throw new Error("Refusing to publish without explicit creator approval.");
+  }
   const at = nextPostTime();
+  const language = cfg().language || "en";
   if (cfg().publish.platforms.includes("youtube") && !yt.hasOAuth()) {
     // No YouTube login yet: hand-upload pack (video + paste-ready metadata) instead of failing.
     const q = join(outDir(), "upload-queue"); mkdirSync(q, { recursive: true });
@@ -227,8 +232,20 @@ export async function publish(s) {
     s.manualUpload = join(q, base + ".mp4");
     s.note(`publish: no YouTube login, so upload by hand: ${s.manualUpload} (title, description and tags in ${base}.txt). Schedule for ${new Date(at).toLocaleString()}`);
   } else if (cfg().publish.platforms.includes("youtube")) {
-    const id = await yt.upload(s.videoFile, { title: s.meta.title, description: s.meta.description, tags: s.meta.tags, publishAt: at, madeForKids: cfg().publish.madeForKids });
+    const id = await yt.upload(s.videoFile, {
+      title: s.meta.title,
+      description: s.meta.description,
+      tags: s.meta.tags,
+      publishAt: at,
+      madeForKids: cfg().publish.madeForKids,
+      defaultLanguage: language,
+    });
     if (s.coverFile && existsSync(s.coverFile)) await yt.setThumbnail(id, s.coverFile).catch(() => {});
+    if (s.meta?.pinnedComment) {
+      await yt.postTopLevelComment(id, s.meta.pinnedComment).catch((e) =>
+        s.note(`publish: pinned comment deferred (${e.message.slice(0, 80)})`)
+      );
+    }
     s.youtubeId = id;
     s.note(`publish: youtube.com/shorts/${id} scheduled for ${new Date(at).toLocaleString()}`);
   }

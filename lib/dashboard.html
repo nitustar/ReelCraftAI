@@ -3,19 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bitsnlogic Agent</title>
+<title>ReelCraftAI — Local Content Engine</title>
 <style>
-:root{--bg:#121118;--dot:#24222e;--card:#1c1b24;--card2:#23212d;--line:#3a3747;--ink:#ecebf2;--mute:#8d8a9c;--claude:#ff7a59;--ok:#3ecf7a;--run:#ffc93c;--bad:#ff4b5c;--wait:#ffb020;--blue:#5aa2ff}
+:root{--bg:#121118;--dot:#24222e;--card:#1c1b24;--card2:#23212d;--line:#3a3747;--ink:#ecebf2;--mute:#8d8a9c;--accent:#38bdf8;--ok:#3ecf7a;--run:#ffc93c;--bad:#ff4b5c;--wait:#ffb020;--blue:#5aa2ff}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,Segoe UI,sans-serif;overflow:hidden}
-header{position:fixed;top:0;left:0;right:0;height:56px;display:flex;align-items:center;gap:14px;padding:0 18px;background:rgba(18,17,24,.92);border-bottom:1px solid var(--line);z-index:5;backdrop-filter:blur(6px)}
-h1{font-size:15px;margin:0;font-weight:800;letter-spacing:.02em}
-h1 b{color:var(--claude)}
+header{position:fixed;top:0;left:0;right:0;height:56px;display:flex;align-items:center;gap:10px;padding:0 18px;background:rgba(18,17,24,.92);border-bottom:1px solid var(--line);z-index:5;backdrop-filter:blur(6px)}
+h1{font-size:15px;margin:0;font-weight:800;letter-spacing:.02em;white-space:nowrap}
+h1 b{color:var(--accent)}
 .pill{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--card2);color:var(--mute);border:1px solid var(--line);white-space:nowrap}
 .pill.on{color:var(--ok);border-color:#2b5d40}.pill.off{color:var(--bad);border-color:#5d2b33}
 header .sp{flex:1}
 select,button{font:inherit;color:var(--ink);background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:6px 11px;cursor:pointer}
-button:hover{border-color:var(--claude)}button.primary{background:var(--claude);border-color:var(--claude);color:#1a0d08;font-weight:700}
+button:hover{border-color:var(--accent)}button.primary{background:var(--accent);border-color:var(--accent);color:#04121d;font-weight:700}
+button.danger{background:#3a1720;border-color:#7d2a3a;color:#ffd6dc}
 button:disabled{opacity:.45;cursor:default}
 #stage{position:fixed;inset:56px 0 150px 0;overflow:hidden;cursor:grab;background-image:radial-gradient(var(--dot) 1.2px,transparent 1.2px);background-size:22px 22px}
 #stage.drag{cursor:grabbing}
@@ -26,12 +27,12 @@ svg#wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 .wire.loop{stroke-dasharray:4 6}
 @keyframes flow{to{stroke-dashoffset:-14}}
 .lbl{fill:var(--mute);font-size:12px}
-.node{position:absolute;width:200px;padding:11px 12px 11px 12px;background:var(--card);border:2px solid var(--line);border-radius:12px;cursor:pointer;transition:border-color .2s,box-shadow .2s,transform .15s;user-select:none}
+.node{position:absolute;width:200px;padding:11px 12px;background:var(--card);border:2px solid var(--line);border-radius:12px;cursor:pointer;transition:border-color .2s,box-shadow .2s,transform .15s;user-select:none}
 .node:hover{transform:translateY(-2px)}
-.node.ai{border-color:#6b3a2e}
+.node.ai{border-color:#1e4a63}
 .node .t{display:flex;align-items:center;gap:9px;font-weight:700;font-size:14px}
 .node .ic{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:var(--card2);font-size:15px;flex:none}
-.node.ai .ic{background:#3b2219;color:var(--claude)}
+.node.ai .ic{background:#122938;color:var(--accent)}
 .node .d{color:var(--mute);font-size:12px;margin-top:4px}
 .node .s{font-size:11.5px;margin-top:7px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .node .badge{position:absolute;top:-9px;right:-9px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:900;color:#0b1a10;border:2px solid var(--bg)}
@@ -58,72 +59,72 @@ svg#wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 .item{background:var(--card2);border:1px solid var(--line);border-radius:9px;padding:9px 11px;margin:6px 0}
 .item small{color:var(--mute)}
 .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:99px;background:#2d2a3a;color:var(--mute);margin-left:4px}
-.tag.made{color:var(--ok)}.tag.proven{color:var(--run)}.tag.today{color:var(--claude)}.tag.remix{color:var(--blue)}
+.tag.made{color:var(--ok)}.tag.proven{color:var(--run)}.tag.today{color:var(--accent)}.tag.remix{color:var(--blue)}
 .hit{color:var(--ok)}.flop{color:var(--bad)}
 ol.script{padding-left:22px;margin:0}ol.script li{margin:3px 0}
 img.full,video.full{width:100%;border-radius:10px;border:1px solid var(--line);margin-top:6px;background:#000}
 .empty{color:var(--mute);font-style:italic}
 a{color:var(--blue)}
 #zoom{position:fixed;right:16px;bottom:166px;display:flex;gap:6px;z-index:3}
-h1{white-space:nowrap}
 @media (max-width:900px){header .pill{display:none}header button,header select{padding:5px 8px}}
 </style>
 </head>
 <body>
 <header>
-  <h1><b>✳</b> Bitsnlogic Content Agent</h1>
-  <span class="pill on" id="k-br">Browser research</span>
+  <h1><b>◈</b> ReelCraftAI</h1>
+  <span class="pill" id="k-ai">Ollama Qwen 3.5</span>
+  <span class="pill on" id="k-lang">EN · 9:16</span>
   <span class="pill" id="k-yt">YouTube API</span>
   <span class="pill" id="k-login">YouTube login</span>
   <span class="pill" id="k-tg">Telegram</span>
   <span class="sp"></span>
   <select id="date" title="Daily run"></select>
-  <button id="b-plan" title="Research → fact-checked script (cheap)">Plan</button>
+  <button id="b-plan" title="Research → fact-checked script">Plan</button>
   <button id="b-tick" title="Publish if approved, replies, analytics">Tick</button>
-  <button id="b-run" class="primary" title="Full pipeline (resumes)">▶ Run</button>
+  <button id="b-run" class="primary" title="Full local pipeline (resumes)">▶ Run</button>
 </header>
 <div id="stage"><div id="world"><svg id="wires"></svg></div></div>
 <div id="zoom"><button id="z-">−</button><button id="zfit">Fit</button><button id="z+">+</button></div>
 <aside id="drawer"><div class="hd"><span class="ic" id="dr-ic"></span><h2 id="dr-t"></h2><button id="dr-x">✕</button></div><div class="bd" id="dr-b"></div></aside>
 <div id="log"></div>
 <script>
-// ---- graph layout (same shape as the reel: daily lane, video lane, learning loop) ----
+const RC_TOKEN = "__REELCRAFT_TOKEN__";
+const postAPI = (url) => fetch(url, { method: "POST", headers: { "X-ReelCraft-Token": RC_TOKEN } });
+
 const N = [
-  {id:"trigger", x:40,  y:120, t:"Every day, 6 AM", ic:"⏰", kind:"trigger", d:""},
-  {id:"research",x:250, y:100, t:"Research agent", ic:"🔎", ai:1, d:"Browses YouTube, reads views, finds outliers"},
-  {id:"hooks",   x:510, y:100, t:"Hook agent", ic:"🪝", ai:1, d:"Saves how each outlier starts"},
-  {id:"strategy",x:770, y:100, t:"Strategy agent", ic:"🧭", ai:1, d:"Picks today's topic"},
-  {id:"script",  x:1030,y:100, t:"Script agent", ic:"✍️", ai:1, d:"Writes with a hook that already won"},
-  {id:"factcheck",x:1290,y:100,t:"Fact check", ic:"🛡️", ai:1, d:"Flags what it can't back up"},
+  {id:"trigger", x:40,  y:120, t:"Daily Schedule", ic:"⏰", kind:"trigger", d:""},
+  {id:"research",x:250, y:100, t:"Research agent", ic:"🔎", ai:1, d:"Playwright / YT API outlier scan"},
+  {id:"hooks",   x:510, y:100, t:"Hook agent", ic:"🪝", ai:1, d:"Extracts proven opening hooks"},
+  {id:"strategy",x:770, y:100, t:"Strategy agent", ic:"🧭", ai:1, d:"Picks today's topic & angle"},
+  {id:"script",  x:1030,y:100, t:"Script agent", ic:"✍️", ai:1, d:"Writes local EN/HI loop script"},
+  {id:"factcheck",x:1290,y:100,t:"Fact check", ic:"🛡️", ai:1, d:"Web search + evidence verification"},
   {id:"bank",    x:535, y:255, t:"Hook bank", ic:"🗂", kind:"store"},
   {id:"map",     x:795, y:255, t:"Content map", ic:"🗺", kind:"store"},
   {id:"lessonsdb",x:1055,y:255,t:"Lessons", ic:"📓", kind:"store"},
   {id:"style",   x:1290,y:400, t:"Pick a style", ic:"🎨", d:"Box world · neon · chapters"},
-  {id:"video",   x:1030,y:400, t:"Video agent", ic:"🎬", ai:1, d:"Voice, music, scenes, captions"},
-  {id:"framecheck",x:770,y:400,t:"Frame check", ic:"🖼️", ai:1, d:"Spots broken frames, fixes, renders"},
+  {id:"video",   x:1030,y:400, t:"Video engine", ic:"🎬", ai:1, d:"Local TTS, SVG scenes & FFmpeg"},
+  {id:"framecheck",x:770,y:400,t:"Frame QA", ic:"🖼️", ai:1, d:"FFmpeg stream, loudness & scene QA"},
   {id:"cover",   x:510, y:400, t:"Cover + caption", ic:"🏷️", ai:1, d:"Best frame, title, tags"},
-  {id:"approval",x:250, y:400, t:"You tap yes", ic:"📱", d:"Telegram Approve / Edit"},
+  {id:"approval",x:250, y:400, t:"Approval gate", ic:"📱", d:"Telegram or local Approve / Edit"},
   {id:"publish", x:40,  y:560, t:"Post", ic:"🚀", d:"Scheduled YouTube upload"},
-  {id:"reply",   x:300, y:640, t:"Reply agent", ic:"💬", ai:1, d:"Answers comments in your voice"},
+  {id:"reply",   x:300, y:640, t:"Reply agent", ic:"💬", ai:1, d:"Drafts/posts replies in your voice"},
   {id:"analytics",x:560,y:560, t:"Analytics agent", ic:"📊", ai:1, d:"After 3 days: views, shares, subs"},
-  {id:"remix",   x:860, y:550, t:"Hit → remake", ic:"🔥", ai:1, d:"3 new hooks → hook bank + content map"},
-  {id:"lesson",  x:860, y:665, t:"Flop → lesson", ic:"🧠", ai:1, d:"One lesson → every future script"},
+  {id:"remix",   x:860, y:550, t:"Hit → remake", ic:"🔥", ai:1, d:"3 new hooks → hook bank + map"},
+  {id:"lesson",  x:860, y:665, t:"Flop → lesson", ic:"🧠", ai:1, d:"One lesson → future scripts"},
 ];
 const E = [
   ["trigger","research"],["research","hooks"],["hooks","strategy"],["strategy","script"],["script","factcheck"],
   ["factcheck","script","loop","rewrite"],["hooks","bank"],["bank","script","loop"],["map","strategy","loop"],["lessonsdb","script","loop"],
   ["factcheck","style"],["style","video"],["video","framecheck"],["framecheck","cover"],["cover","approval"],["approval","publish"],
   ["publish","reply"],["publish","analytics","","3 days"],["analytics","remix","","hit"],["analytics","lesson","","flop"],
-  
 ];
 const PIPE = ["research","hooks","strategy","script","factcheck","style","video","framecheck","cover","approval","publish"];
-const W=200,H=86, byId=Object.fromEntries(N.map(n=>[n.id,n]));
+const byId=Object.fromEntries(N.map(n=>[n.id,n]));
 const world=document.getElementById("world"), svg=document.getElementById("wires"), stage=document.getElementById("stage");
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const media=p=>"/media?p="+encodeURIComponent(p);
 
-// groups
-[["Research & write",20,60,1520,270],["Make the video",20,360,1520,150],["Post & learn",20,530,1120,250]].forEach(([t,x,y,w,h])=>{
+[["Research & write",20,60,1520,270],["Local Video Production",20,360,1520,150],["Post & learn",20,530,1120,250]].forEach(([t,x,y,w,h])=>{
   const g=document.createElement("div");g.className="group";Object.assign(g.style,{left:x+"px",top:y+"px",width:w+"px",height:h+"px"});g.innerHTML=`<span>${t}</span>`;world.appendChild(g);});
 for(const n of N){
   const el=document.createElement("div");
@@ -158,7 +159,6 @@ function drawWires(st){
   }).join("");
 }
 
-// ---- pan & zoom ----
 let view={x:0,y:0,s:1},drag=null;
 const apply=()=>world.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.s})`;
 function fit(){const r=stage.getBoundingClientRect();const s=Math.min(r.width/1580,r.height/800,1.15);view={s,x:(r.width-1560*s)/2,y:Math.max(8,(r.height-770*s)/2)};apply()}
@@ -171,7 +171,6 @@ stage.onclick=()=>close();
 document.getElementById("z+").onclick=()=>{view.s*=1.15;apply()};document.getElementById("z-").onclick=()=>{view.s/=1.15;apply()};
 document.getElementById("zfit").onclick=fit;addEventListener("resize",fit);
 
-// ---- state ----
 let S=null,sel=null,pinnedDate=null;
 function statusOf(id){
   const r=S.run;
@@ -225,21 +224,30 @@ function render(){
   drawWires(st);
   const k=(id,on)=>{const e=document.getElementById(id);e.classList.toggle("on",on);e.classList.toggle("off",!on)};
   k("k-yt",S.keys.youtubeKey);k("k-login",S.keys.youtubeLogin);k("k-tg",S.keys.telegram);
+  document.getElementById("k-lang").textContent=`${String(S.config.language||"en").toUpperCase()} · ${S.config.aspect||"9:16"}`;
   const ds=document.getElementById("date");const opts=[...S.runs].reverse();
   if(ds.options.length!==opts.length)ds.innerHTML=opts.map(d=>`<option>${d}</option>`).join("");ds.value=S.date;
   const L=document.getElementById("log"),atBottom=L.scrollTop+L.clientHeight>=L.scrollHeight-10;
-  L.innerHTML=(S.run.log||[]).map(l=>`<div class="${/FAILED/.test(l)?"f":/passed|built|approved|scheduled|render:/.test(l)?"ok":""}">${esc(l)}</div>`).join("")||'<div class="empty">No run yet today. Press ▶ Run, or Plan for a cheap test.</div>';
+  L.innerHTML=(S.run.log||[]).map(l=>`<div class="${/FAILED/.test(l)?"f":/passed|built|approved|scheduled|video:/.test(l)?"ok":""}">${esc(l)}</div>`).join("")||'<div class="empty">No run yet today. Press ▶ Run, or Plan to draft & verify a script.</div>';
   if(atBottom)L.scrollTop=L.scrollHeight;
   for(const c of["plan","run","tick"])document.getElementById("b-"+c).disabled=S.busy.includes(c);
   if(sel)fill(sel,true);
 }
+async function pollHealth(){
+  try{
+    const h=await (await fetch("/api/health")).json();
+    const e=document.getElementById("k-ai");
+    e.classList.toggle("on",Boolean(h.ai?.ok));
+    e.classList.toggle("off",!h.ai?.ok);
+    e.textContent=h.ai?.ok?`Ollama ${h.ai.requiredModel}`:"Ollama offline";
+  }catch{}
+}
 async function poll(){try{S=await (await fetch("/api/state"+(pinnedDate?"?date="+pinnedDate:""))).json();render()}catch{}}
 document.getElementById("date").onchange=e=>{pinnedDate=e.target.value===S.runs.at(-1)?null:e.target.value;poll()};
 for(const c of["plan","run","tick"])document.getElementById("b-"+c).onclick=async()=>{
-  if(c==="run"&&!confirm("Start the full pipeline? The video step uses the most Claude usage (about 20-40 min)."))return;
-  await fetch("/api/cmd?c="+c,{method:"POST"});setTimeout(poll,800)};
+  if(c==="run"&&!confirm("Start the full local pipeline?"))return;
+  await postAPI("/api/cmd?c="+c);setTimeout(poll,800)};
 
-// ---- drawer ----
 const D=document.getElementById("drawer");let lastHTML="";
 function open(id){sel=id;fill(id);D.classList.add("open");render()}
 function close(){sel=null;D.classList.remove("open");render()}
@@ -249,12 +257,12 @@ function fill(id,refresh){
   document.getElementById("dr-ic").textContent=n.ic;document.getElementById("dr-t").textContent=n.t;
   const none=t=>`<div class="empty">${t}</div>`;
   switch(id){
-    case"trigger":h=`<div class="k">Schedule</div><div class="item">Daily run at 06:00, tick every 30 min<br><small>Set up with: node agent.mjs schedule</small></div><div class="k">Run ${esc(r.date)}</div><div class="item">Done: ${esc(r.done.join(" → ")||"nothing yet")}</div>`;break;
-    case"research":h=`<div class="k">Mode</div><div class="item">${S.config.mode==="api"?"YouTube Data API":"Claude browsing YouTube in Chrome"}</div>`+
+    case"trigger":h=`<div class="k">Schedule</div><div class="item">Daily run & 30-min tick<br><small>Configure with: node agent.mjs schedule</small></div><div class="k">Run ${esc(r.date)}</div><div class="item">Done: ${esc(r.done.join(" → ")||"nothing yet")}</div>`;break;
+    case"research":h=`<div class="k">Mode</div><div class="item">${S.config.mode==="api"?"YouTube Data API":"Local Playwright Chrome scraper"}</div>`+
       `<div class="k">Outliers (${(r.outliers||[]).length})</div>`+((r.outliers||[]).map(o=>`<div class="item"><a href="${esc(o.url||("https://youtube.com/watch?v="+o.id))}" target="_blank">${esc(o.title)}</a><br><small>${esc(o.channel)} · ${o.views.toLocaleString()} views vs normal ${(o.channelNormal||0).toLocaleString()} · <b>${o.multiple}×</b></small></div>`).join("")||none("No outliers this run."))+
       ((r.channelsChecked||[]).length?`<div class="k">Channels checked</div>`+r.channelsChecked.map(c=>`<div class="item">${esc(c.handle)}<br><small>${c.shortsSeen} Shorts read · normal ${c.median.toLocaleString()} views</small></div>`).join(""):"")+
       ((S.discovered||[]).length?`<div class="k">Discovered channels (${S.discovered.length})</div>`+S.discovered.map(d=>`<div class="item">${esc(d.handle)}<br><small>${esc(d.why)}</small></div>`).join(""):"")+
-      ((r.shots||[]).length?`<div class="k">What the agent saw</div>`+r.shots.map(p=>`<a href="${media(p)}" target="_blank"><img class="full" loading="lazy" src="${media(p)}"></a>`).join(""):"");break;
+      ((r.shots||[]).length?`<div class="k">Screenshots</div>`+r.shots.map(p=>`<a href="${media(p)}" target="_blank"><img class="full" loading="lazy" src="${media(p)}"></a>`).join(""):"");break;
     case"hooks":case"bank":h=`<div class="k">Hook bank (${S.hookBank.length})</div>`+([...S.hookBank].reverse().map(b=>`<div class="item">“${esc(b.hook)}” <span class="tag">${esc(b.type)}</span><br><small>${esc(b.sourceTitle||"")} ${b.multiple?"· "+b.multiple+"×":""}</small></div>`).join("")||none("Empty. Fills when research finds outliers."));break;
     case"strategy":case"map":h=(r.topic&&id==="strategy"?`<div class="k">Today's pick</div><div class="item"><b>${esc(r.topic.topic)}</b><br><small>Angle:</small> ${esc(r.topic.angle)}<br><small>Twist:</small> ${esc(r.topic.twist)}<br><small>Why:</small> ${esc(r.topic.why)}</div>`:"")+
       `<div class="k">Content map (${S.contentMap.length})</div>`+["today","remix","proven","made"].flatMap(st=>S.contentMap.filter(m=>m.status===st).map(m=>`<div class="item">${esc(m.topic)} <span class="tag ${st}">${st}</span>${m.proof?`<br><small>${esc(m.proof)}</small>`:""}</div>`)).join("");break;
@@ -262,23 +270,24 @@ function fill(id,refresh){
     case"factcheck":{const f=r.factcheck;h=f?`<div class="k">Result</div><div class="item">${f.pass||!f.flags.some(x=>x.severity==="major")?"✅ Passed":"❌ Flagged"}</div>`+(f.flags.length?`<div class="k">Flags</div>`+f.flags.map(x=>`<div class="item"><span class="tag">${esc(x.severity||"")}</span> “${esc(x.line)}”<br><small>${esc(x.problem)}</small><br>→ ${esc(x.fix)}</div>`).join(""):"")+
       `<div class="k">Sources</div>`+f.sources.map(s=>`<div class="item"><small>${/^https?:/.test(s)?`<a href="${esc(s)}" target="_blank">${esc(s)}</a>`:esc(s)}</small></div>`).join(""):none("Not run yet.");break;}
     case"style":h=r.style?`<div class="item"><b>${esc(r.style.name)}</b><br><small>flags: ${esc(JSON.stringify(r.style.flags))}</small></div>`:none("Not picked yet.");break;
-    case"video":h=r.episode?`<div class="item">Episode <b>${esc(r.episode)}</b>, built in tech-shorts</div>`+(S.sheet?`<div class="k">Contact sheet</div><a href="${media(S.sheet)}&v=${S.sheetTime}" target="_blank"><img class="full" src="${media(S.sheet)}&v=${S.sheetTime}"></a>`:""):none("Not built yet.");break;
-    case"framecheck":h=(r.log||[]).filter(l=>/framecheck/.test(l)).map(l=>`<div class="item"><small>${esc(l)}</small></div>`).join("")+(r.videoFile?`<div class="k">Final video</div><video class="full" controls preload="metadata" src="${media(r.videoFile)}"></video>`:none("Not rendered yet."));break;
+    case"video":h=r.episode?`<div class="item">Episode <b>${esc(r.episode)}</b> (${esc(S.config.language||"en")} · ${esc(S.config.aspect||"9:16")})</div>`+(S.sheet?`<div class="k">Contact sheet</div><a href="${media(S.sheet)}&v=${S.sheetTime}" target="_blank"><img class="full" src="${media(S.sheet)}&v=${S.sheetTime}"></a>`:""):none("Not built yet.");break;
+    case"framecheck":h=(r.qa?`<div class="item">${r.qa.pass?"✅ QA Passed":"❌ QA Failed"} · ${r.qa.probe?.width}×${r.qa.probe?.height} · ${r.qa.probe?.duration?.toFixed(1)}s · mean ${r.qa.audio?.meanDb??"?"} dB</div>`:"")+(r.videoFile?`<div class="k">Final video</div><video class="full" controls preload="metadata" src="${media(r.videoFile)}"></video>`:none("Not rendered yet."));break;
     case"cover":h=r.meta?`<div class="k">Title</div><div class="item"><b>${esc(r.meta.title)}</b></div><div class="k">Description</div><div class="item" style="white-space:pre-wrap">${esc(r.meta.description)}</div><div class="k">Tags</div><div class="item">${r.meta.tags.map(t=>`<span class="tag">${esc(t)}</span>`).join(" ")}</div><div class="k">Pinned comment</div><div class="item">${esc(r.meta.pinnedComment)}</div>`+(r.coverFile?`<div class="k">Cover</div><img class="full" style="max-width:240px" src="${media(r.coverFile)}">`:""):none("Not written yet.");break;
-    case"approval":h=r.approved?`<div class="item">✅ Approved</div>`:r.asked?`<div class="item">Waiting for you. Posts at ${esc(S.config.postTime)}.</div><button class="primary" id="appr">✅ Approve ${esc(r.episode)}</button>`+(r.videoFile?`<video class="full" controls preload="metadata" src="${media(r.videoFile)}"></video>`:""):none("Asks you once the video is ready.");break;
-    case"publish":h=r.youtubeId?`<div class="item">Scheduled <a href="https://youtube.com/shorts/${r.youtubeId}" target="_blank">youtube.com/shorts/${r.youtubeId}</a></div>`:(S.keys.youtubeLogin?none("Not posted yet."):`<div class="item">⚠️ Not signed in. Run <code>node agent.mjs login</code>. Uploads from an unverified Google project stay Private until the API audit passes.</div>`);
-      h+=`<div class="k">Posted by the agent (${S.posted.length})</div>`+[...S.posted].reverse().map(p=>`<div class="item">${esc(p.episode)} · ${esc(p.title)}<br><small>${new Date(p.postAt).toLocaleString()} · ${esc(p.style)}</small></div>`).join("");break;
+    case"approval":h=r.approved?`<div class="item">✅ Approved</div>`:r.asked?`<div class="item">Waiting for approval. Posts at ${esc(S.config.postTime)}.</div><div style="display:flex;gap:8px;margin-top:8px"><button class="primary" id="appr">✅ Approve ${esc(r.episode)}</button><button class="danger" id="rejc">❌ Reject</button></div>`+(r.videoFile?`<video class="full" controls preload="metadata" src="${media(r.videoFile)}"></video>`:""):none("Asks you once the video is ready.");break;
+    case"publish":h=r.youtubeId?`<div class="item">Scheduled <a href="https://youtube.com/shorts/${r.youtubeId}" target="_blank">youtube.com/shorts/${r.youtubeId}</a></div>`:(S.keys.youtubeLogin?none("Not posted yet."):`<div class="item">⚠️ Not signed in. Run <code>node agent.mjs login</code>.</div>`);
+      h+=`<div class="k">Posted (${S.posted.length})</div>`+[...S.posted].reverse().map(p=>`<div class="item">${esc(p.episode)} · ${esc(p.title)}<br><small>${new Date(p.postAt).toLocaleString()} · ${esc(p.style)}</small></div>`).join("");break;
     case"reply":h=`<div class="k">Replies (${S.replyDrafts.length})</div>`+([...S.replyDrafts].reverse().slice(0,40).map(d=>`<div class="item"><small>${esc(d.video)}</small><br>💬 ${esc(d.comment)}<br>↳ ${esc(d.reply)} <span class="tag">${d.posted?"posted":"draft"}</span></div>`).join("")||none("No comments handled yet."));break;
     case"analytics":h=S.posted.filter(p=>p.checked).map(p=>`<div class="item">${esc(p.title)} <b class="${p.result}">${p.multiple}×</b> <span class="tag">${esc(p.result)}</span><br><small>${Object.entries(p.stats||{}).map(([k,v])=>k+" "+v).join(" · ")}</small></div>`).join("")||none("Checks each video 3 days after it posts.");break;
     case"remix":h=S.contentMap.filter(m=>m.status==="remix").map(m=>`<div class="item"><b>${esc(m.topic)}</b><br><small>${esc(m.proof)}</small>${(m.hooks||[]).map(x=>`<br>“${esc(x.hook)}” <span class="tag">${esc(x.type)}</span>`).join("")}</div>`).join("")||none("No hits yet.");break;
     case"lesson":case"lessonsdb":h=[...S.lessons].reverse().map(l=>`<div class="item">${esc(l.lesson)}<br><small>from ${esc(l.from)} · ${esc(l.date)}</small></div>`).join("")||none("No lessons yet. Written when a video flops.");break;
   }
-  if(refresh&&h===lastHTML)return; // don't reset a playing video every poll
+  if(refresh&&h===lastHTML)return;
   lastHTML=h;document.getElementById("dr-b").innerHTML=h;
-  const a=document.getElementById("appr");if(a)a.onclick=async()=>{await fetch("/api/approve?ep="+r.episode,{method:"POST"});await fetch("/api/cmd?c=tick",{method:"POST"});poll()};
+  const a=document.getElementById("appr");if(a)a.onclick=async()=>{await postAPI("/api/approve?ep="+r.episode);await postAPI("/api/cmd?c=tick");poll()};
+  const rj=document.getElementById("rejc");if(rj)rj.onclick=async()=>{await postAPI("/api/reject?ep="+r.episode);poll()};
 }
 addEventListener("keydown",e=>{if(e.key==="Escape")close()});
-fit();poll();setInterval(poll,2000);
+fit();poll();pollHealth();setInterval(poll,2000);setInterval(pollHealth,15000);
 </script>
 </body>
 </html>
