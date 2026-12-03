@@ -1,44 +1,31 @@
 // The 12 agents from the reel, adapted to Bitsnlogic (YouTube Shorts, code-drawn "box world" videos).
 // Each agent reads/writes the shared JSON store, so any step can be re-run on its own.
-import { readFileSync, existsSync, writeFileSync, statSync, mkdirSync, readdirSync, copyFileSync } from "node:fs";
+import { readFileSync, existsSync, writeFileSync, statSync, mkdirSync, copyFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { ask, work } from "./lib/llm.mjs";
 import { cfg, ROOT, DATA, hookBank, contentMap, lessons, posted, readJSON, writeJSON } from "./lib/store.mjs";
+import { runBrowserResearch, runApiResearch, median } from "./lib/research.mjs";
+import { verifyScript } from "./lib/factcheck.mjs";
 import * as yt from "./lib/youtube.mjs";
 import * as tg from "./lib/telegram.mjs";
 
 const prompt = (name, vars) =>
   readFileSync(join(ROOT, "prompts", name + ".md"), "utf8").replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k] ?? "");
-const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : 0; };
-const P = () => resolve(ROOT, cfg().video.project); // tech-shorts folder
-const scriptsPath = () => join(P(), "src/scripts.json");
+const P = () => resolve(ROOT, cfg().video?.project || "data/media");
+const scriptsPath = () => join(DATA, "scripts.json");
 const words = (lines) => lines.join(" ").replace(/\[([^|\]]+)\|[^\]]+\]/g, "$1").split(/\s+/).filter(Boolean).length;
 const shown = (lines) => lines.map((l, i) => `${i}: ${l}`).join("\n");
 
 // 1. RESEARCH: last N uploads of each niche channel -> outliers (views >= multiple x that channel's median)
-// mode "browser": Claude opens YouTube in Chrome and reads the numbers off the pages (no API key needed).
+// mode "browser": Playwright opens YouTube in Chrome and scrapes real view counts.
 // mode "api": YouTube Data API (needs YT_API_KEY).
 export async function research(s) {
   const c = cfg().research;
-  if ((c.mode || "browser") === "browser") return researchBrowser(s);
-  if (!yt.hasKey()) { s.note("research: no YT_API_KEY, skipped (strategy will use the content map only)"); s.outliers = []; return; }
-  const found = [];
-  for (const h of c.channels.filter((x) => !x.includes("REPLACE"))) {
-    try {
-      const ch = await yt.channelByHandle(h);
-      let vids = await yt.lastUploads(ch.uploads, c.lastN);
-      if (c.shortsOnly) vids = vids.filter((v) => v.seconds <= c.maxSeconds);
-      const norm = median(vids.map((v) => v.views)) || 1;
-      for (const v of vids) if (v.views >= norm * c.outlierMultiple) found.push({ ...v, channel: ch.title, multiple: +(v.views / norm).toFixed(1) });
-      s.note(`research: ${ch.title}: ${vids.length} videos, normal ${norm.toLocaleString()} views`);
-    } catch (e) { s.note(`research: ${h} failed: ${e.message}`); }
-  }
-  s.outliers = found.sort((a, b) => b.multiple - a.multiple).slice(0, 12);
-  s.note(`research: ${s.outliers.length} outliers: ` + s.outliers.slice(0, 4).map((o) => `"${o.title}" ${o.multiple}x`).join(", "));
+  if ((c.mode || "browser") === "browser") return runBrowserResearch(s);
+  return runApiResearch(s);
 }
 
-const discoveredPath = () => join(DATA, "discovered-channels.json");
 const channelStatsPath = () => join(DATA, "channel-stats.json");
 const ourPerformance = () => {
   const st = readJSON(channelStatsPath(), null);
@@ -47,55 +34,6 @@ const ourPerformance = () => {
   return `Our normal is ${st.median} views. Best: ` + s.slice(0, 5).map((v) => `"${v.title}" ${v.multiple}x`).join("; ") +
     ". Worst: " + s.slice(-3).map((v) => `"${v.title}" ${v.multiple}x`).join("; ");
 };
-async function researchBrowser(s) {
-  const c = cfg().research;
-  const shots = join(DATA, "research-shots", s.date);
-  mkdirSync(shots, { recursive: true });
-  const mcp = join(DATA, "mcp-browser.json");
-  const args = [join(ROOT, "node_modules/@playwright/mcp/cli.js"), "--browser", "chrome", "--isolated", "--viewport-size", "1280,1000",
-    "--output-dir", shots, "--image-responses", "omit"];
-  if (!c.showBrowser) args.push("--headless");
-  writeJSON(mcp, { mcpServers: { playwright: { command: process.execPath, args } } });
-  const known = c.channels.filter((x) => !x.includes("REPLACE"));
-  const discovered = readJSON(discoveredPath(), []);
-  const channels = [...new Set([...known, ...discovered.filter((d) => d.keep !== false).map((d) => d.handle)])];
-  s.note(`research: opening YouTube in Chrome (${channels.length} channels, ${c.searches.length} searches)...`);
-  const r = await ask(prompt("research", { channel: cfg().channel, myChannel: cfg().myChannel, niche: cfg().niche, multiple: c.outlierMultiple, lastN: c.lastN,
-    channels: channels.join(", ") || "(none yet, skip step 1)", searches: c.searches.map((x) => `"${x}"`).join(", "),
-    maxDiscover: c.maxDiscover, maxPages: c.maxPages,
-    made: contentMap.get().filter((m) => m.status === "made").map((m) => m.topic).join("; ") }), {
-    model: cfg().models.research || cfg().models.text, mcpConfig: mcp, allow: "mcp__playwright", cwd: shots,
-    system: "You are a careful YouTube research analyst operating a real web browser. Report only numbers you actually saw on the page.",
-    schema: { type: "object", required: ["ownShorts", "outliers", "channelsChecked", "discovered"], properties: {
-      ownShorts: { type: "array", items: { type: "object", required: ["title", "views"], properties: { title: { type: "string" }, views: { type: "integer" }, url: { type: "string" } } } },
-      outliers: { type: "array", items: { type: "object", required: ["title", "url", "channel", "views", "channelNormal"], properties: {
-        title: { type: "string", description: "exact title as shown, nothing added" }, url: { type: "string" }, channel: { type: "string" }, views: { type: "integer" },
-        channelNormal: { type: "integer", description: "median views of that channel's recent Shorts" },
-        onTopic: { type: "boolean", description: "true only if the topic fits our niche (a tech/everyday-object 'why/how' explainer); false for vlogs, gadget unboxings, prayers, memes" },
-        note: { type: "string", description: "your remarks, e.g. why it worked; never put remarks in title" } } } },
-      channelsChecked: { type: "array", items: { type: "object", required: ["handle", "shortsSeen", "median"], properties: { handle: { type: "string" }, shortsSeen: { type: "integer" }, median: { type: "integer" } } } },
-      discovered: { type: "array", items: { type: "object", required: ["handle", "why"], properties: { handle: { type: "string" }, why: { type: "string" } } } } } } });
-  const off = r.outliers.filter((o) => o.onTopic === false).length;
-  if (off) s.note(`research: dropped ${off} off-topic outliers`);
-  // Trust the channel medians it measured over a per-outlier number (guards against a misread like "1.7" for 1,700).
-  const h = (x) => (String(x).match(/@[\w.-]+/) || [String(x)])[0].toLowerCase();
-  for (const o of r.outliers) { const ch = r.channelsChecked.find((c) => h(c.handle) === h(o.channel) || String(o.channel).toLowerCase().includes(h(c.handle))); if (ch?.median) o.channelNormal = ch.median; }
-  s.outliers = r.outliers.filter((o) => o.views && o.channelNormal >= 50 && o.onTopic !== false).map((o) => ({ ...o, id: (o.url.match(/shorts\/([\w-]{6,})|v=([\w-]{6,})/) || [])
-    .slice(1).find(Boolean), multiple: +(o.views / o.channelNormal).toFixed(1) })).filter((o) => o.multiple >= c.outlierMultiple)
-    .sort((a, b) => b.multiple - a.multiple).slice(0, 15);
-  s.channelsChecked = r.channelsChecked;
-  s.shots = readdirSync(shots).filter((f) => /\.(png|jpe?g)$/i.test(f)).map((f) => join(shots, f));
-  for (const d of r.discovered) if (!discovered.some((x) => x.handle.toLowerCase() === d.handle.toLowerCase())) discovered.push({ ...d, found: s.date });
-  writeJSON(discoveredPath(), discovered);
-  if (r.ownShorts?.length) {
-    const med = median(r.ownShorts.map((v) => v.views)) || 1;
-    writeJSON(channelStatsPath(), { date: s.date, median: med, shorts: r.ownShorts.map((v) => ({ ...v, multiple: +(v.views / med).toFixed(2) })) });
-    s.note(`research: our channel: ${r.ownShorts.length} Shorts, normal ${med.toLocaleString()} views, best "${[...r.ownShorts].sort((a, b) => b.views - a.views)[0].title}"`);
-  }
-  for (const ch of r.channelsChecked) s.note(`research: ${ch.handle}: ${ch.shortsSeen} Shorts, normal ${ch.median.toLocaleString()} views`);
-  s.note(`research: ${s.outliers.length} outliers, ${s.shots.length} screenshots, ${r.discovered.length} channels discovered. Top: ` +
-    s.outliers.slice(0, 3).map((o) => `"${o.title}" ${o.multiple}x`).join(", "));
-}
 
 // 2. HOOK: how each outlier starts -> hook bank
 export async function hooks(s) {
@@ -148,12 +86,7 @@ export async function script(s, feedback = "") {
 
 export async function factcheck(s) {
   for (let round = 0; ; round++) {
-    const r = await ask(prompt("factcheck", { script: shown(s.script.lines) }), { tools: "WebSearch,WebFetch",
-      system: "You are a meticulous fact checker. Search the web before judging any claim.",
-      schema: { type: "object", required: ["pass", "flags", "sources"], properties: { pass: { type: "boolean" },
-        flags: { type: "array", items: { type: "object", required: ["line", "problem", "fix", "severity"], properties: { line: { type: "string" }, problem: { type: "string" }, fix: { type: "string" },
-          severity: { type: "string", enum: ["major", "minor"], description: "major = false, unsupported, or would mislead a viewer, AND any number, measurement, date or statistic that does not match the sources; minor = wording nitpick that is still basically true and has no wrong numbers" } } } },
-        sources: { type: "array", items: { type: "string" } } } } });
+    const r = await verifyScript(s.script.lines, { topicHint: s.topic?.topic || s.script?.title || "" });
     s.factcheck = r;
     const major = r.flags.filter((f) => f.severity === "major");
     if (r.flags.length && !major.length) s.note(`factcheck: ${r.flags.length} minor nitpick(s) only: ${r.flags.map((f) => f.problem).join(" | ").slice(0, 200)}`);
