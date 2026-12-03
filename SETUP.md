@@ -1,70 +1,87 @@
-# Bitsnlogic Content Agent
+# ReelCraftAI — Local-First Setup Guide (macOS)
 
-This is the Instagram content agent from the reel, rebuilt for your YouTube Shorts channel.
-It runs every morning by itself. It finds outliers, writes and fact-checks a script, builds
-the video with your tech-shorts engine, checks the frames, writes the title, and asks you on
-your phone. When you approve, it schedules the upload. It also replies to comments, and three
-days later it judges the video and learns from it.
+## 1. Local AI & Media Dependencies
 
-## The flow (same as the reel)
+1. **Install Node.js (`v20+`) and FFmpeg (`9.1+`)**:
+   ```bash
+   brew install node ffmpeg
+   ```
+2. **Install Ollama & pull `qwen3.5:4b`**:
+   ```bash
+   brew install --cask ollama
+   ollama serve
+   ollama pull qwen3.5:4b
+   ```
+   > **Note:** Cloud models (`:cloud`) and external cloud LLM APIs are intentionally blocked by `lib/providers/ollama.mjs`. All inference stays on `127.0.0.1:11434`.
 
-| # | Agent | What it does | Needs |
-|---|-------|--------------|-------|
-| 1 | Research | Claude opens YouTube in its own Chrome window, reads the Shorts tabs and searches off the screen, and keeps the outliers (views ≥ 3× that channel's normal). It also discovers new channels to watch. Screenshots show up on the dashboard | nothing (Chrome) |
-| 2 | Hook | Works out how each outlier starts and saves a reusable hook to `data/hook-bank.json` | – |
-| 3 | Strategy | Looks at the content map, lessons and outliers, then picks today's topic (proven but not made yet) | – |
-| 4 | Script | Writes a 12-16 line loop script around a hook that already won, following your production guide | – |
-| 5 | Fact check | Web-searches every claim. A major flag sends the script back for a rewrite (up to 2 times) | – |
-| 6 | Style | Rotates box-world, neon and chapters so the analytics can compare looks | – |
-| 7 | Video | Claude Code builds `eNN` in tech-shorts: voice, music, scenes, contact sheet | – |
-| 8 | Frame check | A fresh Claude looks at the contact sheet, fixes broken scenes, then renders the MP4 | – |
-| 9 | Cover + caption | Title, description, tags, pinned comment, and a cover still taken from the best line | – |
-| 10 | Approval | Sends you the video on Telegram with Approve / Edit. If you reply with an edit, it applies the edit and re-renders | Telegram (optional) |
-| 11 | Publish | Uploads to YouTube scheduled for `postTime`. YouTube makes it public at that time | YouTube login |
-| 12 | Reply | Drafts (or posts) replies in your voice. A comment with the keyword gets the guide link | YouTube login |
-| 13 | Analytics | Checks each video after 3 days: views, shares, likes, subs gained, compared with your normal | YouTube login |
-| 14 | Lesson / Remix | A hit gets 3 new hooks and is queued for a remake. A flop gets one lesson in `data/lessons.json`, which every later script must obey | – |
+3. **Verify macOS English & Hindi TTS voices**:
+   ```bash
+   say -v '?' | grep -iE "Samantha|Lekha|Rishi"
+   ```
+   If `Lekha` (`hi_IN`) is not downloaded yet, open **System Settings → Accessibility → Spoken Content → System Voice → Manage Voices** and download Hindi (`Lekha`).
 
-## Setup (about 20 minutes, one time)
+4. **Install Node dependencies & verify health**:
+   ```bash
+   npm install
+   cp .env.example .env
+   node agent.mjs health
+   ```
 
-1. **Claude + browser**: nothing to do. The research agent uses your installed Google Chrome through Playwright (`npm install` already done). The agents use the Claude Code CLI you're already signed in to.
-2. **YouTube**: go to https://console.cloud.google.com, create a project, then:
-   - enable **YouTube Data API v3** and **YouTube Analytics API**
-   - Credentials → **API key**, which goes into `.env` as `YT_API_KEY`
-   - OAuth consent screen: External, add yourself as a **test user**
-   - Credentials → **OAuth client ID → Desktop app**, which gives `YT_CLIENT_ID` and `YT_CLIENT_SECRET`
-   - then run `node agent.mjs login` and sign in with the Bitsnlogic account
-3. **Telegram (optional)**: message @BotFather, send `/newbot`, and put the token in `.env`.
-   Send your bot any message, then run `node agent.mjs telegram-id` and put the ID in `.env`.
-   Without Telegram, approve with `node agent.mjs approve e41`.
-4. **Niche channels (optional)**: `config.json` → `research.channels` for channels it should always check, and `research.searches` for what it searches. Channels it discovers go into `data/discovered-channels.json`. Set `"keep": false` on one to drop it. Set `research.showBrowser: true` to watch it browse.
-5. **Schedule**: `node agent.mjs schedule` adds two Windows tasks: the daily run at 06:00 and a tick every 30 minutes. The PC has to be on (or asleep with wake timers allowed).
+---
 
-## Commands
+## 2. Optional Platform Credentials (`.env`)
 
+Never commit `.env`, `data/`, or `youtube-token.json` to Git.
+
+### YouTube (Research API + OAuth Publishing)
+1. In [Google Cloud Console](https://console.cloud.google.com), create a project and enable **YouTube Data API v3** and **YouTube Analytics API**.
+2. Create an **API Key** → put in `.env` as `YT_API_KEY=...` (optional; browser mode works without a key).
+3. Configure **OAuth consent screen** (External, add your Google account as a test user).
+4. Create **OAuth client ID → Desktop app** → set `YT_CLIENT_ID` and `YT_CLIENT_SECRET` in `.env`.
+5. Run OAuth login for the default channel (or a named channel):
+   ```bash
+   node agent.mjs login
+   node agent.mjs login --channel bitsnlogic-hi
+   ```
+   For per-channel YouTube or Telegram credentials, you can prefix env vars with the uppercased channel ID (e.g., `BITSNLOGIC_HI_YT_CLIENT_ID`, `BITSNLOGIC_HI_TELEGRAM_BOT_TOKEN`).
+
+### Telegram Approval Bot
+1. Message `@BotFather` with `/newbot` and put the token in `.env` as `TELEGRAM_BOT_TOKEN`.
+2. Send any message to your bot, then run:
+   ```bash
+   node agent.mjs telegram-id
+   ```
+3. Put the returned ID in `.env` as `TELEGRAM_CHAT_ID`.
+   Without Telegram, approve locally with `node agent.mjs approve e01` or via the Dashboard (`node agent.mjs dashboard`).
+
+---
+
+## 3. Multi-Language & Multi-Channel Configuration
+
+Edit `config.json`:
+- Set top-level `"language": "en"` or `"hi"`, and `"video.aspect": "9:16"` (Shorts) or `"16:9"` (landscape).
+- Define additional channels under `"channels": { "<id>": { ... } }`. Each channel gets isolated state under `data/channels/<id>/` (its own runs, hook bank, content map, lessons, OAuth token, Telegram offset, and rendered videos).
+
+Run a specific channel or override language/aspect at runtime:
+```bash
+node agent.mjs run --channel bitsnlogic-hi --lang hi --aspect 16:9
 ```
-node agent.mjs dashboard     live node-graph view at http://127.0.0.1:4777 (click any node)
-node agent.mjs status        what's connected, last run log
-node agent.mjs plan          research → fact-checked script only (cheap, ~$0.20)
-node agent.mjs run           full pipeline (resumes if a step failed)
-node agent.mjs step video    re-run one agent on today's run
-node agent.mjs approve e41   approve without Telegram
-node agent.mjs tick          publish if approved + replies + analytics
+
+---
+
+## 4. Scheduling on macOS (`launchd`)
+
+Generate and load `~/Library/LaunchAgents/com.reelcraftai.<channel>.daily.plist` (06:00 daily) and `.tick.plist` (every 30 minutes):
+```bash
+node agent.mjs schedule --dry-run   # preview plist files first
+node agent.mjs schedule             # install & load into launchctl
 ```
 
-All state lives in `data/`: the hook bank, content map, lessons, posted list, one file per daily run, and reply drafts.
-All prompts are in `prompts/*.md`, so you can edit them without touching code.
+---
 
-## Important limits (read before relying on it)
+## 5. Known Platform & Tool Limitations
 
-- **YouTube API uploads from an unverified Google project are locked to Private.** Until your
-  project passes Google's API audit (a free form, takes a few weeks), the agent can upload, but
-  you have to switch each video to Public or Scheduled in Studio yourself. Request the audit at
-  https://support.google.com/youtube/contact/yt_api_form
-- **Instagram Reels** need an Instagram Business/Creator account linked to a Facebook Page, plus
-  a Meta app (Graph API `content_publish`). Instagram also needs the video at a public URL.
-  This isn't built yet.
-- **TikTok** Content Posting API: until the app passes TikTok's audit, posts are private only. This isn't built yet.
-- **YouTube has no DMs**, so "DM the guide to everyone who comments" becomes a reply that contains the guide link.
-- The video agent takes about 20-40 minutes and uses the most Claude usage (Opus). The text agents use Sonnet and cost cents.
-- Replies are **drafted, not posted**, until you set `reply.autoPost: true`.
+- **FFmpeg Subtitle Rendering:** Homebrew's `ffmpeg 9.1` binary on macOS is compiled without `libass` or `libfreetype` (`drawtext`). ReelCraftAI solves this cleanly by rendering Devanagari-capable transparent PNG subtitle overlays via Chrome/CoreText (`Kohinoor Devanagari` / `Inter`) and compositing them with FFmpeg `overlay`. UTF-8 `.srt` and `.vtt` sidecar files are also generated for YouTube captions.
+- **YouTube Unverified OAuth Projects:** Uploads from an unverified Google Cloud app default to **Private** until your project passes Google's YouTube API Audit.
+- **YouTube Pinned Comments:** YouTube Data API v3 supports posting top-level comments (`postTopLevelComment`) but does not expose a "pin comment" flag; pinning a comment remains a 1-click step in YouTube Studio.
+- **Additional Platforms:** Non-YouTube targets listed in `publish.platforms` save a ready-to-upload file in `data/out/upload-queue/`.

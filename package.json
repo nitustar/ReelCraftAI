@@ -1,14 +1,19 @@
 {
- "name": "content-agent",
- "private": true,
- "type": "module",
- "scripts": {
-  "run": "node agent.mjs run",
-  "plan": "node agent.mjs plan",
-  "tick": "node agent.mjs tick",
-  "status": "node agent.mjs status"
- },
- "dependencies": {
-  "@playwright/mcp": "0.0.86"
- }
+  "name": "reelcraftai",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "run": "node agent.mjs run",
+    "plan": "node agent.mjs plan",
+    "tick": "node agent.mjs tick",
+    "status": "node agent.mjs status",
+    "health": "node agent.mjs health",
+    "channels": "node agent.mjs channels",
+    "dashboard": "node agent.mjs dashboard",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@playwright/mcp": "0.0.86",
+    "playwright": "^1.59.1"
+  }
 }

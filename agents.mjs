@@ -87,10 +87,13 @@ export async function script(s, feedback = "") {
   const c = cfg().script;
   const r = await ask(prompt("script", { channel: cfg().channel, languageInstruction: langInstruction(language), topic: s.topic.topic, angle: s.topic.angle, twist: s.topic.twist,
     hook: hook.hook, hookType: hook.type, ...c, lessons: lessons.get().map((l) => "- " + l.lesson).join("\n") || "(none yet)",
-    feedback: feedback ? `\nREVISION. Here is the last draft:\n${shown(s.script.lines)}\n\nThe fact checker flagged these. Change ONLY the flagged lines, using the suggested wording or softer wording the source supports (or cut the claim). Keep every other line, the slug and the title exactly the same. Do not add new facts. The whole script must stay within ${c.maxWords} words (it is ${words(s.script.lines)} now), so make fixed lines shorter, not longer.\n${feedback}` : "" }), {
+    feedback: feedback ? `\nREVISION. Here is the last draft (title: "${s.script.title}"):\n${shown(s.script.lines)}\n\nThe fact checker flagged these claims:\n${feedback}\n\nRewrite ONLY the flagged lines so every factual claim is accurate, conservative, and matches the suggested fix. Remove any unverified numbers, dates, or invented visual details. Keep the exact title "${s.script.title}" and slug "${s.script.slug}", and stay within ${c.maxWords} words.` : "" }), {
     schema: { type: "object", required: ["slug", "title", "lines"], properties: { slug: { type: "string", description: "kebab-case, 2-3 words" },
       title: { type: "string", description: "the question the video answers" }, lines: { type: "array", items: { type: "string" } } } } });
-  s.script = { ...r, hook: hook.hook, hookType: hook.type };
+  const cleanSlug = (v) => String(v || "episode").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "episode";
+  s.script = feedback && s.script
+    ? { slug: cleanSlug(s.script.slug), title: s.script.title, lines: r.lines, hook: hook.hook, hookType: hook.type }
+    : { ...r, slug: cleanSlug(r.slug), hook: hook.hook, hookType: hook.type };
   s.note(`script: "${r.title}", ${r.lines.length} lines, ${words(r.lines)} words (hook type ${hook.type})`);
 }
 
