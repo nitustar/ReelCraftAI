@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bitsnlogic Agent</title>
+<style>
+:root{--bg:#121118;--dot:#24222e;--card:#1c1b24;--card2:#23212d;--line:#3a3747;--ink:#ecebf2;--mute:#8d8a9c;--claude:#ff7a59;--ok:#3ecf7a;--run:#ffc93c;--bad:#ff4b5c;--wait:#ffb020;--blue:#5aa2ff}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,Segoe UI,sans-serif;overflow:hidden}
+header{position:fixed;top:0;left:0;right:0;height:56px;display:flex;align-items:center;gap:14px;padding:0 18px;background:rgba(18,17,24,.92);border-bottom:1px solid var(--line);z-index:5;backdrop-filter:blur(6px)}
+h1{font-size:15px;margin:0;font-weight:800;letter-spacing:.02em}
+h1 b{color:var(--claude)}
+.pill{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--card2);color:var(--mute);border:1px solid var(--line);white-space:nowrap}
+.pill.on{color:var(--ok);border-color:#2b5d40}.pill.off{color:var(--bad);border-color:#5d2b33}
+header .sp{flex:1}
+select,button{font:inherit;color:var(--ink);background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:6px 11px;cursor:pointer}
+button:hover{border-color:var(--claude)}button.primary{background:var(--claude);border-color:var(--claude);color:#1a0d08;font-weight:700}
+button:disabled{opacity:.45;cursor:default}
+#stage{position:fixed;inset:56px 0 150px 0;overflow:hidden;cursor:grab;background-image:radial-gradient(var(--dot) 1.2px,transparent 1.2px);background-size:22px 22px}
+#stage.drag{cursor:grabbing}
+#world{position:absolute;left:0;top:0;transform-origin:0 0}
+svg#wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.wire{fill:none;stroke:var(--line);stroke-width:2.5}
+.wire.done{stroke:var(--ok)}.wire.live{stroke:var(--run);stroke-dasharray:7 7;animation:flow .6s linear infinite}
+.wire.loop{stroke-dasharray:4 6}
+@keyframes flow{to{stroke-dashoffset:-14}}
+.lbl{fill:var(--mute);font-size:12px}
+.node{position:absolute;width:200px;padding:11px 12px 11px 12px;background:var(--card);border:2px solid var(--line);border-radius:12px;cursor:pointer;transition:border-color .2s,box-shadow .2s,transform .15s;user-select:none}
+.node:hover{transform:translateY(-2px)}
+.node.ai{border-color:#6b3a2e}
+.node .t{display:flex;align-items:center;gap:9px;font-weight:700;font-size:14px}
+.node .ic{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:var(--card2);font-size:15px;flex:none}
+.node.ai .ic{background:#3b2219;color:var(--claude)}
+.node .d{color:var(--mute);font-size:12px;margin-top:4px}
+.node .s{font-size:11.5px;margin-top:7px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node .badge{position:absolute;top:-9px;right:-9px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:900;color:#0b1a10;border:2px solid var(--bg)}
+.node.done{border-color:var(--ok)}.node.done .badge{background:var(--ok)}
+.node.running{border-color:var(--run);box-shadow:0 0 0 6px rgba(255,201,60,.12),0 0 28px rgba(255,201,60,.25);animation:pulse 1.4s ease-in-out infinite}
+.node.running .badge{background:var(--run)}
+.node.failed{border-color:var(--bad)}.node.failed .badge{background:var(--bad);color:#fff}
+.node.you{border-color:var(--wait);box-shadow:0 0 22px rgba(255,176,32,.25)}.node.you .badge{background:var(--wait)}
+.node.store{width:150px;padding:8px 10px;border-style:dashed;background:#17161e}
+.node.store .t{font-size:12.5px}.node.store .ic{width:22px;height:22px;font-size:12px}
+.node.trigger{width:150px;border-radius:40px;text-align:center}.node.trigger .t{justify-content:center}
+.node.sel{outline:2px solid var(--blue);outline-offset:3px}
+@keyframes pulse{50%{box-shadow:0 0 0 10px rgba(255,201,60,.05),0 0 40px rgba(255,201,60,.35)}}
+.group{position:absolute;border:1px dashed #2c2a37;border-radius:18px;background:rgba(255,255,255,.012)}
+.group span{position:absolute;top:-11px;left:16px;background:var(--bg);padding:0 8px;color:var(--mute);font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+#log{position:fixed;left:0;right:0;bottom:0;height:150px;border-top:1px solid var(--line);background:#0e0d13;font:12px/1.6 ui-monospace,Consolas,monospace;padding:8px 16px;overflow:auto;color:#b9b6c6}
+#log .f{color:var(--bad)}#log .ok{color:var(--ok)}
+#drawer{position:fixed;top:56px;right:0;bottom:150px;width:min(480px,100vw);background:var(--card);border-left:1px solid var(--line);transform:translateX(100%);transition:transform .25s;z-index:4;display:flex;flex-direction:column}
+#drawer.open{transform:none}
+#drawer .hd{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
+#drawer .hd h2{margin:0;font-size:16px;flex:1}
+#drawer .bd{padding:14px 16px;overflow:auto;flex:1}
+.k{color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.06em;margin:14px 0 6px}
+.item{background:var(--card2);border:1px solid var(--line);border-radius:9px;padding:9px 11px;margin:6px 0}
+.item small{color:var(--mute)}
+.tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:99px;background:#2d2a3a;color:var(--mute);margin-left:4px}
+.tag.made{color:var(--ok)}.tag.proven{color:var(--run)}.tag.today{color:var(--claude)}.tag.remix{color:var(--blue)}
+.hit{color:var(--ok)}.flop{color:var(--bad)}
+ol.script{padding-left:22px;margin:0}ol.script li{margin:3px 0}
+img.full,video.full{width:100%;border-radius:10px;border:1px solid var(--line);margin-top:6px;background:#000}
+.empty{color:var(--mute);font-style:italic}
+a{color:var(--blue)}
+#zoom{position:fixed;right:16px;bottom:166px;display:flex;gap:6px;z-index:3}
+h1{white-space:nowrap}
+@media (max-width:900px){header .pill{display:none}header button,header select{padding:5px 8px}}
+</style>
+</head>
+<body>
+<header>
+  <h1><b>✳</b> Bitsnlogic Content Agent</h1>
+  <span class="pill on" id="k-br">Browser research</span>
+  <span class="pill" id="k-yt">YouTube API</span>
+  <span class="pill" id="k-login">YouTube login</span>
+  <span class="pill" id="k-tg">Telegram</span>
+  <span class="sp"></span>
+  <select id="date" title="Daily run"></select>
+  <button id="b-plan" title="Research → fact-checked script (cheap)">Plan</button>
+  <button id="b-tick" title="Publish if approved, replies, analytics">Tick</button>
+  <button id="b-run" class="primary" title="Full pipeline (resumes)">▶ Run</button>
+</header>
+<div id="stage"><div id="world"><svg id="wires"></svg></div></div>
+<div id="zoom"><button id="z-">−</button><button id="zfit">Fit</button><button id="z+">+</button></div>
+<aside id="drawer"><div class="hd"><span class="ic" id="dr-ic"></span><h2 id="dr-t"></h2><button id="dr-x">✕</button></div><div class="bd" id="dr-b"></div></aside>
+<div id="log"></div>
+<script>
+// ---- graph layout (same shape as the reel: daily lane, video lane, learning loop) ----
+const N = [
+  {id:"trigger", x:40,  y:120, t:"Every day, 6 AM", ic:"⏰", kind:"trigger", d:""},
+  {id:"research",x:250, y:100, t:"Research agent", ic:"🔎", ai:1, d:"Browses YouTube, reads views, finds outliers"},
+  {id:"hooks",   x:510, y:100, t:"Hook agent", ic:"🪝", ai:1, d:"Saves how each outlier starts"},
+  {id:"strategy",x:770, y:100, t:"Strategy agent", ic:"🧭", ai:1, d:"Picks today's topic"},
+  {id:"script",  x:1030,y:100, t:"Script agent", ic:"✍️", ai:1, d:"Writes with a hook that already won"},
+  {id:"factcheck",x:1290,y:100,t:"Fact check", ic:"🛡️", ai:1, d:"Flags what it can't back up"},
+  {id:"bank",    x:535, y:255, t:"Hook bank", ic:"🗂", kind:"store"},
+  {id:"map",     x:795, y:255, t:"Content map", ic:"🗺", kind:"store"},
+  {id:"lessonsdb",x:1055,y:255,t:"Lessons", ic:"📓", kind:"store"},
+  {id:"style",   x:1290,y:400, t:"Pick a style", ic:"🎨", d:"Box world · neon · chapters"},
+  {id:"video",   x:1030,y:400, t:"Video agent", ic:"🎬", ai:1, d:"Voice, music, scenes, captions"},
+  {id:"framecheck",x:770,y:400,t:"Frame check", ic:"🖼️", ai:1, d:"Spots broken frames, fixes, renders"},
+  {id:"cover",   x:510, y:400, t:"Cover + caption", ic:"🏷️", ai:1, d:"Best frame, title, tags"},
+  {id:"approval",x:250, y:400, t:"You tap yes", ic:"📱", d:"Telegram Approve / Edit"},
+  {id:"publish", x:40,  y:560, t:"Post", ic:"🚀", d:"Scheduled YouTube upload"},
+  {id:"reply",   x:300, y:640, t:"Reply agent", ic:"💬", ai:1, d:"Answers comments in your voice"},
+  {id:"analytics",x:560,y:560, t:"Analytics agent", ic:"📊", ai:1, d:"After 3 days: views, shares, subs"},
+  {id:"remix",   x:860, y:550, t:"Hit → remake", ic:"🔥", ai:1, d:"3 new hooks → hook bank + content map"},
+  {id:"lesson",  x:860, y:665, t:"Flop → lesson", ic:"🧠", ai:1, d:"One lesson → every future script"},
+];
+const E = [
+  ["trigger","research"],["research","hooks"],["hooks","strategy"],["strategy","script"],["script","factcheck"],
+  ["factcheck","script","loop","rewrite"],["hooks","bank"],["bank","script","loop"],["map","strategy","loop"],["lessonsdb","script","loop"],
+  ["factcheck","style"],["style","video"],["video","framecheck"],["framecheck","cover"],["cover","approval"],["approval","publish"],
+  ["publish","reply"],["publish","analytics","","3 days"],["analytics","remix","","hit"],["analytics","lesson","","flop"],
+  
+];
+const PIPE = ["research","hooks","strategy","script","factcheck","style","video","framecheck","cover","approval","publish"];
+const W=200,H=86, byId=Object.fromEntries(N.map(n=>[n.id,n]));
+const world=document.getElementById("world"), svg=document.getElementById("wires"), stage=document.getElementById("stage");
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const media=p=>"/media?p="+encodeURIComponent(p);
+
+// groups
+[["Research & write",20,60,1520,270],["Make the video",20,360,1520,150],["Post & learn",20,530,1120,250]].forEach(([t,x,y,w,h])=>{
+  const g=document.createElement("div");g.className="group";Object.assign(g.style,{left:x+"px",top:y+"px",width:w+"px",height:h+"px"});g.innerHTML=`<span>${t}</span>`;world.appendChild(g);});
+for(const n of N){
+  const el=document.createElement("div");
+  el.className="node"+(n.ai?" ai":"")+(n.kind?" "+n.kind:"");el.id="n-"+n.id;
+  el.style.left=n.x+"px";el.style.top=n.y+"px";
+  el.innerHTML=`<div class="badge"></div><div class="t"><span class="ic">${n.ic}</span>${n.t}</div>${n.d?`<div class="d">${n.d}</div>`:""}<div class="s"></div>`;
+  el.onclick=e=>{e.stopPropagation();open(n.id)};
+  world.appendChild(el);
+}
+function size(id){const el=document.getElementById("n-"+id);return [el.offsetWidth,el.offsetHeight]}
+function port(n,side){const [w,h]=size(n.id);return side==="r"?[n.x+w,n.y+h/2]:side==="l"?[n.x,n.y+h/2]:side==="b"?[n.x+w/2,n.y+h]:[n.x+w/2,n.y]}
+function path(a,b){
+  const A=byId[a],B=byId[b];const [aw,ah]=size(a),[bw,bh]=size(b);
+  const ax=A.x+aw/2,ay=A.y+ah/2,bx=B.x+bw/2,by=B.y+bh/2;let p,q;
+  if(Math.abs(by-ay)<40){p=bx>ax?port(A,"r"):port(A,"l");q=bx>ax?port(B,"l"):port(B,"r");const m=(p[0]+q[0])/2;
+    if(a==="factcheck"&&b==="script")return `M${A.x+aw/2},${A.y} C${A.x+aw/2},${A.y-60} ${B.x+bw/2},${B.y-60} ${B.x+bw/2},${B.y}`;
+    return `M${p[0]},${p[1]} C${m},${p[1]} ${m},${q[1]} ${q[0]},${q[1]}`}
+  if(by>ay){p=port(A,"b");q=Math.abs(bx-ax)<60?port(B,"t"):(bx>ax?port(B,"l"):port(B,"r"))}else{p=port(A,"t");q=port(B,"b")}
+  if(q===undefined)q=port(B,"t");
+  return `M${p[0]},${p[1]} C${p[0]},${(p[1]+q[1])/2} ${q[0]},${(p[1]+q[1])/2} ${q[0]},${q[1]}`;
+}
+function drawWires(st){
+  svg.setAttribute("width",1600);svg.setAttribute("height",820);
+  svg.innerHTML=E.map(([a,b,cls,l])=>{
+    const s1=st[a],s2=st[b];let c="wire "+(cls||"");
+    if(s1==="done"&&(s2==="done"))c+=" done";else if(s1==="done"&&(s2==="running"||s2==="you"))c+=" live";
+    const d=path(a,b);
+    const lab=l?(()=>{const A=byId[a],B=byId[b];const [aw,ah]=size(a),[bw,bh]=size(b);
+      let x=(A.x+aw/2+B.x+bw/2)/2,y=(A.y+ah/2+B.y+bh/2)/2;if(a==="factcheck"&&b==="script"){y=A.y-52}
+      return `<text class="lbl" x="${x}" y="${y}" text-anchor="middle">${l}</text>`})():"";
+    return `<path class="${c}" d="${d}"/>${lab}`;
+  }).join("");
+}
+
+// ---- pan & zoom ----
+let view={x:0,y:0,s:1},drag=null;
+const apply=()=>world.style.transform=`translate(${view.x}px,${view.y}px) scale(${view.s})`;
+function fit(){const r=stage.getBoundingClientRect();const s=Math.min(r.width/1580,r.height/800,1.15);view={s,x:(r.width-1560*s)/2,y:Math.max(8,(r.height-770*s)/2)};apply()}
+stage.onmousedown=e=>{drag=[e.clientX-view.x,e.clientY-view.y];stage.classList.add("drag")};
+onmousemove=e=>{if(drag){view.x=e.clientX-drag[0];view.y=e.clientY-drag[1];apply()}};
+onmouseup=()=>{drag=null;stage.classList.remove("drag")};
+stage.onwheel=e=>{e.preventDefault();const r=stage.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top,k=e.deltaY<0?1.1:1/1.1;
+  view.x=mx-(mx-view.x)*k;view.y=my-(my-view.y)*k;view.s*=k;apply()};
+stage.onclick=()=>close();
+document.getElementById("z+").onclick=()=>{view.s*=1.15;apply()};document.getElementById("z-").onclick=()=>{view.s/=1.15;apply()};
+document.getElementById("zfit").onclick=fit;addEventListener("resize",fit);
+
+// ---- state ----
+let S=null,sel=null,pinnedDate=null;
+function statusOf(id){
+  const r=S.run;
+  if(PIPE.includes(id)){
+    if(r.current===id)return"running";if(r.failed===id)return"failed";
+    if(id==="approval"&&r.asked&&!r.approved&&!r.done.includes("approval"))return"you";
+    return r.done.includes(id)?"done":"";
+  }
+  if(id==="trigger")return r.done.length?"done":r.current?"running":"";
+  if(id==="bank")return S.hookBank.length?"done":"";
+  if(id==="map")return S.contentMap.length?"done":"";
+  if(id==="lessonsdb")return S.lessons.length?"done":"";
+  if(id==="reply")return S.replyDrafts.length?"done":"";
+  if(id==="analytics")return S.posted.some(p=>p.checked)?"done":"";
+  if(id==="remix")return S.posted.some(p=>p.result==="hit")?"done":"";
+  if(id==="lesson")return S.lessons.length?"done":"";
+  return"";
+}
+function sub(id){
+  const r=S.run;
+  switch(id){
+    case"trigger":return r.date;
+    case"research":return r.outliers?`${r.outliers.length} outliers`:"";
+    case"hooks":return `${S.hookBank.length} in bank`;
+    case"strategy":return r.topic?.topic||"";
+    case"script":return r.script?`${r.script.lines.length} lines · ${r.script.hookType}`:"";
+    case"factcheck":return r.factcheck?(r.factcheck.flags.length?`${r.factcheck.flags.length} flags · `:"")+`${r.factcheck.sources.length} sources`:"";
+    case"style":return r.style?.name||"";
+    case"video":return r.episode||"";
+    case"framecheck":return r.videoFile?r.videoFile.split(/[\\/]/).pop():"";
+    case"cover":return r.meta?.title||"";
+    case"approval":return r.approved?"approved":r.asked?"waiting for you":"";
+    case"publish":return r.youtubeId?"scheduled":"";
+    case"bank":return S.hookBank.length+" hooks";
+    case"map":{const m=S.contentMap;return `${m.filter(x=>x.status==="proven").length} proven · ${m.filter(x=>x.status==="made").length} made`}
+    case"lessonsdb":return S.lessons.length+" lessons";
+    case"reply":return S.replyDrafts.length?S.replyDrafts.length+" replies":"";
+    case"analytics":return S.posted.filter(p=>p.checked).length+" checked";
+    case"remix":return S.posted.filter(p=>p.result==="hit").length+" hits";
+    case"lesson":return S.posted.filter(p=>p.result==="flop").length+" flops";
+  }
+}
+function render(){
+  const st={};
+  for(const n of N){const s=statusOf(n.id);st[n.id]=s;const el=document.getElementById("n-"+n.id);
+    el.classList.remove("done","running","failed","you");if(s)el.classList.add(s);
+    el.querySelector(".badge").textContent=s==="done"?"✓":s==="failed"?"!":s==="you"?"?":s==="running"?"…":"";
+    el.querySelector(".badge").style.display=s?"grid":"none";
+    el.querySelector(".s").textContent=sub(n.id)||"";
+    el.classList.toggle("sel",sel===n.id);}
+  drawWires(st);
+  const k=(id,on)=>{const e=document.getElementById(id);e.classList.toggle("on",on);e.classList.toggle("off",!on)};
+  k("k-yt",S.keys.youtubeKey);k("k-login",S.keys.youtubeLogin);k("k-tg",S.keys.telegram);
+  const ds=document.getElementById("date");const opts=[...S.runs].reverse();
+  if(ds.options.length!==opts.length)ds.innerHTML=opts.map(d=>`<option>${d}</option>`).join("");ds.value=S.date;
+  const L=document.getElementById("log"),atBottom=L.scrollTop+L.clientHeight>=L.scrollHeight-10;
+  L.innerHTML=(S.run.log||[]).map(l=>`<div class="${/FAILED/.test(l)?"f":/passed|built|approved|scheduled|render:/.test(l)?"ok":""}">${esc(l)}</div>`).join("")||'<div class="empty">No run yet today. Press ▶ Run, or Plan for a cheap test.</div>';
+  if(atBottom)L.scrollTop=L.scrollHeight;
+  for(const c of["plan","run","tick"])document.getElementById("b-"+c).disabled=S.busy.includes(c);
+  if(sel)fill(sel,true);
+}
+async function poll(){try{S=await (await fetch("/api/state"+(pinnedDate?"?date="+pinnedDate:""))).json();render()}catch{}}
+document.getElementById("date").onchange=e=>{pinnedDate=e.target.value===S.runs.at(-1)?null:e.target.value;poll()};
+for(const c of["plan","run","tick"])document.getElementById("b-"+c).onclick=async()=>{
+  if(c==="run"&&!confirm("Start the full pipeline? The video step uses the most Claude usage (about 20-40 min)."))return;
+  await fetch("/api/cmd?c="+c,{method:"POST"});setTimeout(poll,800)};
+
+// ---- drawer ----
+const D=document.getElementById("drawer");let lastHTML="";
+function open(id){sel=id;fill(id);D.classList.add("open");render()}
+function close(){sel=null;D.classList.remove("open");render()}
+document.getElementById("dr-x").onclick=close;
+function fill(id,refresh){
+  const n=byId[id],r=S.run;let h="";
+  document.getElementById("dr-ic").textContent=n.ic;document.getElementById("dr-t").textContent=n.t;
+  const none=t=>`<div class="empty">${t}</div>`;
+  switch(id){
+    case"trigger":h=`<div class="k">Schedule</div><div class="item">Daily run at 06:00, tick every 30 min<br><small>Set up with: node agent.mjs schedule</small></div><div class="k">Run ${esc(r.date)}</div><div class="item">Done: ${esc(r.done.join(" → ")||"nothing yet")}</div>`;break;
+    case"research":h=`<div class="k">Mode</div><div class="item">${S.config.mode==="api"?"YouTube Data API":"Claude browsing YouTube in Chrome"}</div>`+
+      `<div class="k">Outliers (${(r.outliers||[]).length})</div>`+((r.outliers||[]).map(o=>`<div class="item"><a href="${esc(o.url||("https://youtube.com/watch?v="+o.id))}" target="_blank">${esc(o.title)}</a><br><small>${esc(o.channel)} · ${o.views.toLocaleString()} views vs normal ${(o.channelNormal||0).toLocaleString()} · <b>${o.multiple}×</b></small></div>`).join("")||none("No outliers this run."))+
+      ((r.channelsChecked||[]).length?`<div class="k">Channels checked</div>`+r.channelsChecked.map(c=>`<div class="item">${esc(c.handle)}<br><small>${c.shortsSeen} Shorts read · normal ${c.median.toLocaleString()} views</small></div>`).join(""):"")+
+      ((S.discovered||[]).length?`<div class="k">Discovered channels (${S.discovered.length})</div>`+S.discovered.map(d=>`<div class="item">${esc(d.handle)}<br><small>${esc(d.why)}</small></div>`).join(""):"")+
+      ((r.shots||[]).length?`<div class="k">What the agent saw</div>`+r.shots.map(p=>`<a href="${media(p)}" target="_blank"><img class="full" loading="lazy" src="${media(p)}"></a>`).join(""):"");break;
+    case"hooks":case"bank":h=`<div class="k">Hook bank (${S.hookBank.length})</div>`+([...S.hookBank].reverse().map(b=>`<div class="item">“${esc(b.hook)}” <span class="tag">${esc(b.type)}</span><br><small>${esc(b.sourceTitle||"")} ${b.multiple?"· "+b.multiple+"×":""}</small></div>`).join("")||none("Empty. Fills when research finds outliers."));break;
+    case"strategy":case"map":h=(r.topic&&id==="strategy"?`<div class="k">Today's pick</div><div class="item"><b>${esc(r.topic.topic)}</b><br><small>Angle:</small> ${esc(r.topic.angle)}<br><small>Twist:</small> ${esc(r.topic.twist)}<br><small>Why:</small> ${esc(r.topic.why)}</div>`:"")+
+      `<div class="k">Content map (${S.contentMap.length})</div>`+["today","remix","proven","made"].flatMap(st=>S.contentMap.filter(m=>m.status===st).map(m=>`<div class="item">${esc(m.topic)} <span class="tag ${st}">${st}</span>${m.proof?`<br><small>${esc(m.proof)}</small>`:""}</div>`)).join("");break;
+    case"script":h=r.script?`<div class="k">${esc(r.script.title)}</div><div class="item"><small>Hook pattern (${esc(r.script.hookType)}):</small> “${esc(r.script.hook)}”</div><div class="k">Lines</div><div class="item"><ol class="script" start="0">${r.script.lines.map(l=>`<li>${esc(l)}</li>`).join("")}</ol></div>`:none("No script yet.");break;
+    case"factcheck":{const f=r.factcheck;h=f?`<div class="k">Result</div><div class="item">${f.pass||!f.flags.some(x=>x.severity==="major")?"✅ Passed":"❌ Flagged"}</div>`+(f.flags.length?`<div class="k">Flags</div>`+f.flags.map(x=>`<div class="item"><span class="tag">${esc(x.severity||"")}</span> “${esc(x.line)}”<br><small>${esc(x.problem)}</small><br>→ ${esc(x.fix)}</div>`).join(""):"")+
+      `<div class="k">Sources</div>`+f.sources.map(s=>`<div class="item"><small>${/^https?:/.test(s)?`<a href="${esc(s)}" target="_blank">${esc(s)}</a>`:esc(s)}</small></div>`).join(""):none("Not run yet.");break;}
+    case"style":h=r.style?`<div class="item"><b>${esc(r.style.name)}</b><br><small>flags: ${esc(JSON.stringify(r.style.flags))}</small></div>`:none("Not picked yet.");break;
+    case"video":h=r.episode?`<div class="item">Episode <b>${esc(r.episode)}</b>, built in tech-shorts</div>`+(S.sheet?`<div class="k">Contact sheet</div><a href="${media(S.sheet)}&v=${S.sheetTime}" target="_blank"><img class="full" src="${media(S.sheet)}&v=${S.sheetTime}"></a>`:""):none("Not built yet.");break;
+    case"framecheck":h=(r.log||[]).filter(l=>/framecheck/.test(l)).map(l=>`<div class="item"><small>${esc(l)}</small></div>`).join("")+(r.videoFile?`<div class="k">Final video</div><video class="full" controls preload="metadata" src="${media(r.videoFile)}"></video>`:none("Not rendered yet."));break;
+    case"cover":h=r.meta?`<div class="k">Title</div><div class="item"><b>${esc(r.meta.title)}</b></div><div class="k">Description</div><div class="item" style="white-space:pre-wrap">${esc(r.meta.description)}</div><div class="k">Tags</div><div class="item">${r.meta.tags.map(t=>`<span class="tag">${esc(t)}</span>`).join(" ")}</div><div class="k">Pinned comment</div><div class="item">${esc(r.meta.pinnedComment)}</div>`+(r.coverFile?`<div class="k">Cover</div><img class="full" style="max-width:240px" src="${media(r.coverFile)}">`:""):none("Not written yet.");break;
+    case"approval":h=r.approved?`<div class="item">✅ Approved</div>`:r.asked?`<div class="item">Waiting for you. Posts at ${esc(S.config.postTime)}.</div><button class="primary" id="appr">✅ Approve ${esc(r.episode)}</button>`+(r.videoFile?`<video class="full" controls preload="metadata" src="${media(r.videoFile)}"></video>`:""):none("Asks you once the video is ready.");break;
+    case"publish":h=r.youtubeId?`<div class="item">Scheduled <a href="https://youtube.com/shorts/${r.youtubeId}" target="_blank">youtube.com/shorts/${r.youtubeId}</a></div>`:(S.keys.youtubeLogin?none("Not posted yet."):`<div class="item">⚠️ Not signed in. Run <code>node agent.mjs login</code>. Uploads from an unverified Google project stay Private until the API audit passes.</div>`);
+      h+=`<div class="k">Posted by the agent (${S.posted.length})</div>`+[...S.posted].reverse().map(p=>`<div class="item">${esc(p.episode)} · ${esc(p.title)}<br><small>${new Date(p.postAt).toLocaleString()} · ${esc(p.style)}</small></div>`).join("");break;
+    case"reply":h=`<div class="k">Replies (${S.replyDrafts.length})</div>`+([...S.replyDrafts].reverse().slice(0,40).map(d=>`<div class="item"><small>${esc(d.video)}</small><br>💬 ${esc(d.comment)}<br>↳ ${esc(d.reply)} <span class="tag">${d.posted?"posted":"draft"}</span></div>`).join("")||none("No comments handled yet."));break;
+    case"analytics":h=S.posted.filter(p=>p.checked).map(p=>`<div class="item">${esc(p.title)} <b class="${p.result}">${p.multiple}×</b> <span class="tag">${esc(p.result)}</span><br><small>${Object.entries(p.stats||{}).map(([k,v])=>k+" "+v).join(" · ")}</small></div>`).join("")||none("Checks each video 3 days after it posts.");break;
+    case"remix":h=S.contentMap.filter(m=>m.status==="remix").map(m=>`<div class="item"><b>${esc(m.topic)}</b><br><small>${esc(m.proof)}</small>${(m.hooks||[]).map(x=>`<br>“${esc(x.hook)}” <span class="tag">${esc(x.type)}</span>`).join("")}</div>`).join("")||none("No hits yet.");break;
+    case"lesson":case"lessonsdb":h=[...S.lessons].reverse().map(l=>`<div class="item">${esc(l.lesson)}<br><small>from ${esc(l.from)} · ${esc(l.date)}</small></div>`).join("")||none("No lessons yet. Written when a video flops.");break;
+  }
+  if(refresh&&h===lastHTML)return; // don't reset a playing video every poll
+  lastHTML=h;document.getElementById("dr-b").innerHTML=h;
+  const a=document.getElementById("appr");if(a)a.onclick=async()=>{await fetch("/api/approve?ep="+r.episode,{method:"POST"});await fetch("/api/cmd?c=tick",{method:"POST"});poll()};
+}
+addEventListener("keydown",e=>{if(e.key==="Escape")close()});
+fit();poll();setInterval(poll,2000);
+</script>
+</body>
+</html>

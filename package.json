@@ -1,0 +1,14 @@
+{
+ "name": "content-agent",
+ "private": true,
+ "type": "module",
+ "scripts": {
+  "run": "node agent.mjs run",
+  "plan": "node agent.mjs plan",
+  "tick": "node agent.mjs tick",
+  "status": "node agent.mjs status"
+ },
+ "dependencies": {
+  "@playwright/mcp": "0.0.86"
+ }
+}
