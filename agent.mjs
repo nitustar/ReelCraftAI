@@ -10,7 +10,7 @@ import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import * as A from "./agents.mjs";
 import { runState, cfg, ROOT, contentMap, hookBank, lessons, posted, allRuns, currentRunId, newRunId } from "./lib/store.mjs";
-import { work, costSoFar } from "./lib/llm.mjs";
+import { ask, costSoFar } from "./lib/llm.mjs";
 import * as yt from "./lib/youtube.mjs";
 import * as tg from "./lib/telegram.mjs";
 
@@ -48,12 +48,30 @@ async function pipeline(steps, id = currentRunId()) {
 
 async function applyEdit(s) {
   const note = s.editRequest;
-  s.editRequest = null; s.asked = false; s.save();
-  await work(`The creator asked for this change to episode ${s.episode}: "${note}".
-Apply it in src/ep/${s.episode}.tsx (and in src/scripts.json only if they asked to change words; then also rerun node scripts/make-voice.mjs ${s.episode} and node scripts/make-audio.mjs). Run npx tsc --noEmit, then node scripts/sheet.mjs ${s.episode} 36 and check out/review/${s.episode}.jpg.`,
-  { cwd: resolve(ROOT, cfg().video.project), tools: "Read,Edit,Write,Glob,Grep,Bash(node:*),Bash(npx tsc:*)" });
-  execFileSync("node", ["scripts/render.mjs", s.episode], { cwd: resolve(ROOT, cfg().video.project), stdio: "inherit" });
-  s.note("edit applied and re-rendered, asking again");
+  s.editRequest = null; s.asked = false; s.frameChecked = false; s.save();
+  const revised = await ask(
+    `The creator requested this edit to episode ${s.episode} ("${s.script.title}"):\n"${note}"\n\n` +
+      `Current script lines:\n${s.script.lines.map((l, i) => `${i}: ${l}`).join("\n")}\n\n` +
+      `Return the updated title and lines incorporating the creator's requested edit cleanly while keeping the same concise format.`,
+    {
+      system: "You are a precise script editor. Return JSON only.",
+      schema: {
+        type: "object",
+        required: ["title", "lines"],
+        properties: {
+          title: { type: "string" },
+          lines: { type: "array", items: { type: "string" } },
+        },
+      },
+    }
+  );
+  s.script.title = revised.title;
+  s.script.lines = revised.lines;
+  s.save();
+  await A.video(s);
+  await A.framecheck(s);
+  await A.cover(s);
+  s.note("edit applied and re-rendered locally, asking again");
   await A.approval(s);
 }
 

@@ -1,18 +1,19 @@
 // The 12 agents from the reel, adapted to Bitsnlogic (YouTube Shorts, code-drawn "box world" videos).
 // Each agent reads/writes the shared JSON store, so any step can be re-run on its own.
 import { readFileSync, existsSync, writeFileSync, statSync, mkdirSync, copyFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { execFileSync } from "node:child_process";
-import { ask, work } from "./lib/llm.mjs";
+import { join } from "node:path";
+import { ask } from "./lib/llm.mjs";
 import { cfg, ROOT, DATA, hookBank, contentMap, lessons, posted, readJSON, writeJSON } from "./lib/store.mjs";
 import { runBrowserResearch, runApiResearch, median } from "./lib/research.mjs";
 import { verifyScript } from "./lib/factcheck.mjs";
+import { buildEpisodeVideo, extractCoverFrame } from "./lib/video/engine.mjs";
+import { runVideoQA } from "./lib/video/qa.mjs";
 import * as yt from "./lib/youtube.mjs";
 import * as tg from "./lib/telegram.mjs";
 
 const prompt = (name, vars) =>
   readFileSync(join(ROOT, "prompts", name + ".md"), "utf8").replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k] ?? "");
-const P = () => resolve(ROOT, cfg().video?.project || "data/media");
+const outDir = () => join(DATA, "out");
 const scriptsPath = () => join(DATA, "scripts.json");
 const words = (lines) => lines.join(" ").replace(/\[([^|\]]+)\|[^\]]+\]/g, "$1").split(/\s+/).filter(Boolean).length;
 const shown = (lines) => lines.map((l, i) => `${i}: ${l}`).join("\n");
@@ -105,42 +106,70 @@ export function style(s) {
   s.note(`style: ${s.style.name}`);
 }
 
-// 7. VIDEO: register the episode, then Claude Code builds it in tech-shorts exactly like e01-e40
+// 7. VIDEO: self-contained local TTS + visual asset engine + FFmpeg 9.1 render
 export async function video(s) {
   const S = readJSON(scriptsPath(), {});
   if (!s.episode) {
-    const n = Math.max(...Object.keys(S).map((k) => +k.slice(1))) + 1;
+    const nums = Object.keys(S).map((k) => parseInt(k.slice(1), 10)).filter(Number.isFinite);
+    const n = (nums.length ? Math.max(...nums) : 0) + 1;
     s.episode = "e" + String(n).padStart(2, "0");
   }
-  S[s.episode] = { slug: s.script.slug, title: s.script.title, lines: s.script.lines };
+  const conf = cfg();
+  const language = conf.language || "en";
+  const aspect = conf.video?.aspect || "9:16";
+  S[s.episode] = { slug: s.script.slug, title: s.script.title, lines: s.script.lines, language, aspect };
   writeJSON(scriptsPath(), S);
-  s.note(`video: ${s.episode} added to tech-shorts/src/scripts.json, building (this takes a while)...`);
-  const flags = Object.keys(s.style.flags).length ? `Set these EpisodeDef flags: ${JSON.stringify(s.style.flags)}.` : "No experiment flags.";
-  await work(`Build episode ${s.episode} ("${s.script.title}") end to end, following HOW-THE-VIDEOS-ARE-MADE.txt exactly (read Part A first, and read two recent episodes such as src/ep/e39.tsx and src/ep/e40.tsx for the current style).
-The script is already in src/scripts.json under ${s.episode}. Do NOT change its words.
-Steps: 1) check odd words with phonemizer; 2) node scripts/make-voice.mjs ${s.episode} (VOICE=${cfg().video.voice}); 3) add a MOODS entry for ${s.episode} in scripts/make-audio.mjs with a new seed, then node scripts/make-audio.mjs; 4) write src/ep/${s.episode}.tsx with one scene per line synced to words with at("word"), show the main prop from t=0.05, keep art above y~1380; ${flags} 5) register it in src/ep/index.ts; 6) npx tsc --noEmit must be clean; 7) node scripts/sheet.mjs ${s.episode} 36, open out/review/${s.episode}.jpg and fix any empty, overlapping, cut-off or unreadable scene, repeat until clean.
-Do not render the final MP4. Finish with one line: DONE ${s.episode}.`, { cwd: P(), tools: "Read,Edit,Write,Glob,Grep,Bash(node:*),Bash(npx tsc:*),Bash(npx remotion:*)" });
-  s.note(`video: ${s.episode} built`);
+  s.note(`video: building ${s.episode} locally (${language}, ${aspect}, style=${s.style?.name || "box-world"})...`);
+
+  const build = await buildEpisodeVideo({
+    episode: s.episode,
+    slug: s.script.slug,
+    title: s.script.title,
+    lines: s.script.lines,
+    outRoot: outDir(),
+    language,
+    voice: conf.video?.voice?.[language] || (typeof conf.video?.voice === "string" ? conf.video.voice : undefined),
+    aspect,
+    styleFlags: s.style?.flags || {},
+    ttsProvider: conf.video?.ttsProvider || "say",
+  });
+
+  s.videoFile = build.videoFile;
+  s.coverFile = build.coverFile;
+  s.sheetFile = build.sheetFile;
+  s.timingFile = build.timingFile;
+  s.srtFile = build.srtPath;
+  s.vttFile = build.vttPath;
+  s.buildMeta = {
+    duration: build.duration,
+    width: build.width,
+    height: build.height,
+    voice: build.voice,
+    scenePaths: build.scenePaths,
+    specs: build.specs,
+  };
+  s.note(`video: ${s.episode} built (${build.duration.toFixed(1)}s, ${build.width}x${build.height}, voice=${build.voice})`);
 }
 
-// 8. FRAME CHECK: a second, fresh pair of eyes on the contact sheet before rendering
+// 8. FRAME CHECK: deterministic FFmpeg/ffprobe/image QA + local Qwen spec verification
 export async function framecheck(s) {
-  for (let round = 0; !s.frameChecked && round < cfg().video.maxFixRounds; round++) {
-    execFileSync("node", ["scripts/sheet.mjs", s.episode, "36"], { cwd: P(), stdio: "ignore" });
-    const verdict = await work(`You are the frame checker. Open out/review/${s.episode}.jpg (a contact sheet of video ${s.episode}) and src/scripts.json (${s.episode}).
-Look for: an empty or near-empty scene, text cut off or overlapping, captions covered by art (art must stay above y~1380), a scene that does not match its line, broken or glitchy shapes, unreadable small text.
-If you find problems, fix them in src/ep/${s.episode}.tsx, run npx tsc --noEmit, and answer FIXED: <what>. If it is clean answer CLEAN.`, { cwd: P(), tools: "Read,Edit,Glob,Grep,Bash(node:*),Bash(npx tsc:*)" });
-    s.note(`framecheck round ${round + 1}: ${verdict.slice(0, 200)}`);
-    if (/CLEAN/.test(verdict) && !/FIXED/.test(verdict)) break;
+  const qa = await runVideoQA({
+    videoFile: s.videoFile,
+    sheetFile: s.sheetFile,
+    scenePaths: s.buildMeta?.scenePaths || [],
+    specs: s.buildMeta?.specs || [],
+    expectedWidth: s.buildMeta?.width,
+    expectedHeight: s.buildMeta?.height,
+    expectedDuration: s.buildMeta?.duration,
+    useLLM: true,
+  });
+  s.qa = qa;
+  if (!qa.pass) {
+    throw new Error(`framecheck failed: ${qa.issues.join("; ")}`);
   }
-  s.frameChecked = true; s.save(); // a resumed run goes straight to rendering
-  // Render, retrying once: Remotion's temp audio-mixing folder occasionally vanishes on Windows.
-  for (let attempt = 1; ; attempt++) {
-    try { execFileSync("node", ["scripts/render.mjs", s.episode], { cwd: P(), stdio: "inherit" }); break; }
-    catch (e) { if (attempt >= 2) throw e; s.note("render failed, retrying once..."); }
-  }
-  s.videoFile = join(P(), "out", `${s.episode}-${s.script.slug}.mp4`);
-  s.note(`render: ${s.videoFile} (${(statSync(s.videoFile).size / 1e6).toFixed(1)} MB)`);
+  s.frameChecked = true;
+  s.save();
+  s.note(`framecheck: passed (${qa.probe.width}x${qa.probe.height}, ${qa.probe.duration.toFixed(1)}s, audio ${qa.audio.meanDb ?? "?"}dB, ${(statSync(s.videoFile).size / 1e6).toFixed(2)} MB)`);
 }
 
 // 9. COVER + CAPTION: title, description, tags, pinned comment, best frame as cover
@@ -152,12 +181,12 @@ export async function cover(s) {
       tags: { type: "array", items: { type: "string" } }, coverLine: { type: "integer" }, pinnedComment: { type: "string" } } } });
   s.meta = r;
   try {
-    const tm = readJSON(join(P(), "src/timing", s.episode + ".json"));
-    const ln = tm.lines[Math.min(r.coverLine, tm.lines.length - 1)];
-    const frame = Math.round(((ln.s + ln.e) / 2) * 60);
-    s.coverFile = join(P(), "out", `${s.episode}-cover.jpg`);
-    execFileSync("node", ["node_modules/@remotion/cli/remotion-cli.js", "still", "src/index.ts", `${s.episode}-${s.script.slug}`, s.coverFile, `--frame=${frame}`, "--log=error"], { cwd: P(), stdio: "ignore" });
-  } catch (e) { s.note("cover: still failed (" + e.message.slice(0, 80) + "), continuing without"); }
+    const tm = readJSON(s.timingFile || join(outDir(), "episodes", s.episode, "timing.json"), null);
+    const ln = tm?.lines?.[Math.min(Math.max(0, r.coverLine), (tm?.lines?.length || 1) - 1)];
+    const ts = ln ? (ln.start + ln.end) / 2 : 1.0;
+    s.coverFile = join(outDir(), `${s.episode}-cover.jpg`);
+    extractCoverFrame(s.videoFile, s.coverFile, ts);
+  } catch (e) { s.note("cover: frame extraction failed (" + e.message.slice(0, 80) + "), continuing without"); }
   s.note(`cover+caption: "${r.title}"`);
 }
 
@@ -191,7 +220,7 @@ export async function publish(s) {
   const at = nextPostTime();
   if (cfg().publish.platforms.includes("youtube") && !yt.hasOAuth()) {
     // No YouTube login yet: hand-upload pack (video + paste-ready metadata) instead of failing.
-    const q = join(P(), "out", "upload-queue"); mkdirSync(q, { recursive: true });
+    const q = join(outDir(), "upload-queue"); mkdirSync(q, { recursive: true });
     const base = `${s.episode}-${s.script.slug}`;
     copyFileSync(s.videoFile, join(q, base + ".mp4"));
     writeFileSync(join(q, base + ".txt"), `TITLE\n${s.meta.title}\n\nDESCRIPTION\n${s.meta.description}\n\nTAGS\n${s.meta.tags.join(", ")}\n\nPINNED COMMENT\n${s.meta.pinnedComment}\n\nSCHEDULE FOR\n${new Date(at).toLocaleString()}\nMade for kids: ${cfg().publish.madeForKids ? "Yes" : "No"}\n`);
