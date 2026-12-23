@@ -37,7 +37,7 @@
 
   <!-- Title -->
   <text x="450" y="58" text-anchor="middle" fill="#f8fafc" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="30" font-weight="800" letter-spacing="-0.5">
-    Bitsnlogic Content Agent
+    Sparky Content Agent
   </text>
   <text x="450" y="84" text-anchor="middle" fill="#94a3b8" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="14">
     Autonomous YouTube Shorts &amp; Reel Creation Pipeline
