@@ -53,6 +53,10 @@
       "en": "Samantha",
       "hi": "Lekha"
     },
+    "audio": {
+      "ambientMusic": false,
+      "musicVolume": 0
+    },
     "maxFixRounds": 2
   },
 

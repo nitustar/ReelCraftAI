@@ -4,7 +4,14 @@ import { mkdtempSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { parseLineMarkup, resolveVoice, availableTtsBackends } from "../lib/video/tts.mjs";
+import {
+  parseLineMarkup,
+  resolveVoice,
+  resolveTtsProvider,
+  availableTtsBackends,
+  isKokoroReady,
+  synthesizeScript,
+} from "../lib/video/tts.mjs";
 import { buildSrt, buildVtt } from "../lib/video/subtitles.mjs";
 import { buildEpisodeVideo, resolveDimensions } from "../lib/video/engine.mjs";
 import { runVideoQA } from "../lib/video/qa.mjs";
@@ -15,12 +22,56 @@ test("TTS markup parser separates spoken phonetics from displayed captions", () 
   assert.equal(p.shown, "Your GPS chip started in 1978.");
 });
 
-test("resolveVoice selects English and Hindi macOS voices and backends", () => {
-  assert.ok(availableTtsBackends().includes("say"));
-  const enVoice = resolveVoice({ language: "en" });
-  const hiVoice = resolveVoice({ language: "hi" });
-  assert.ok(enVoice.length > 0);
-  assert.equal(hiVoice, "Lekha");
+test("resolveVoice selects platform-appropriate voices and TTS backends", () => {
+  const backends = availableTtsBackends();
+  if (process.platform === "darwin") {
+    assert.ok(backends.includes("say"));
+    const enVoice = resolveVoice({ language: "en" });
+    const hiVoice = resolveVoice({ language: "hi" });
+    assert.ok(enVoice.length > 0);
+    assert.equal(hiVoice, "Lekha");
+  } else if (process.platform === "win32") {
+    assert.equal(backends.includes("say"), false);
+    if (isKokoroReady()) {
+      assert.ok(backends.includes("kokoro"));
+      assert.equal(resolveTtsProvider("say"), "kokoro");
+      assert.equal(resolveTtsProvider("auto"), "kokoro");
+      assert.equal(resolveVoice({ language: "en", profile: "narrator" }), "am_michael");
+      assert.equal(resolveVoice({ language: "hi", profile: "narrator" }), "hm_omega");
+      assert.equal(resolveVoice({ language: "hi", profile: "girl" }), "hf_alpha");
+    } else {
+      assert.ok(backends.includes("sapi"));
+      const enVoice = resolveVoice({ language: "en" });
+      assert.ok(enVoice && enVoice.length > 0);
+    }
+  }
+});
+
+test("synthesizeScript generates 48kHz narration WAV via active local TTS backend", async (t) => {
+  if (process.platform !== "win32" && process.platform !== "darwin") {
+    t.skip("Only runs on win32 or darwin native TTS");
+    return;
+  }
+  const outDir = mkdtempSync(join(tmpdir(), "reelcraft-tts-only-"));
+  try {
+    const res = await synthesizeScript(
+      [
+        "Notice that tiny hole at the bottom of your plane window?",
+        "Your [G P S|GPS] chip works quietly in the background.",
+      ],
+      outDir,
+      { language: "en", provider: "auto" }
+    );
+    const expectedProvider =
+      process.platform === "darwin" ? "say" : isKokoroReady() ? "kokoro" : "sapi";
+    assert.equal(res.provider, expectedProvider);
+    assert.equal(existsSync(res.narrationWav), true);
+    assert.ok(res.totalDuration > 0.5);
+    assert.equal(res.lines.length, 2);
+    assert.equal(res.lines[1].shown, "Your GPS chip works quietly in the background.");
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
 });
 
 test("buildSrt and buildVtt preserve UTF-8 Devanagari text and timestamps", () => {
@@ -109,7 +160,7 @@ test("End-to-end 16:9 Hindi Devanagari video build + QA passes", async () => {
 
     assert.equal(existsSync(res.videoFile), true);
     assert.match(readFileSync(res.srtPath, "utf8"), /हवाई जहाज़/);
-    assert.equal(res.voice, "Lekha");
+    assert.equal(res.voice, process.platform === "darwin" ? "Lekha" : "hm_omega");
 
     const qa = await runVideoQA({
       videoFile: res.videoFile,

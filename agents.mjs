@@ -3,7 +3,20 @@
 import { readFileSync, existsSync, writeFileSync, statSync, mkdirSync, copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { ask } from "./lib/llm.mjs";
-import { cfg, ROOT, channelDataDir, getActiveChannel, hookBank, contentMap, lessons, posted, readJSON, writeJSON } from "./lib/store.mjs";
+import {
+  cfg,
+  ROOT,
+  channelDataDir,
+  resolveVideoOutputDir,
+  resolveRenderTempDir,
+  getActiveChannel,
+  hookBank,
+  contentMap,
+  lessons,
+  posted,
+  readJSON,
+  writeJSON,
+} from "./lib/store.mjs";
 import { runBrowserResearch, runApiResearch, median } from "./lib/research.mjs";
 import { verifyScript } from "./lib/factcheck.mjs";
 import { buildEpisodeVideo, extractCoverFrame } from "./lib/video/engine.mjs";
@@ -14,7 +27,10 @@ import * as tg from "./lib/telegram.mjs";
 const prompt = (name, vars) =>
   readFileSync(join(ROOT, "prompts", name + ".md"), "utf8").replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k] ?? "");
 const chDir = () => channelDataDir(getActiveChannel());
-const outDir = () => join(chDir(), "out");
+const outDir = () => resolveVideoOutputDir(getActiveChannel());
+const useOrganizedBundle = () =>
+  process.platform === "win32" ||
+  Boolean((process.env.REELCRAFT_OUTPUT_DIR || "").trim() || (cfg().video?.outputDir || "").trim());
 const scriptsPath = () => join(chDir(), "scripts.json");
 const words = (lines) => lines.join(" ").replace(/\[([^|\]]+)\|[^\]]+\]/g, "$1").split(/\s+/).filter(Boolean).length;
 const shown = (lines) => lines.map((l, i) => `${i}: ${l}`).join("\n");
@@ -133,12 +149,15 @@ export async function video(s) {
   writeJSON(scriptsPath(), S);
   s.note(`video: building ${s.episode} locally (${language}, ${aspect}, style=${s.style?.name || "box-world"})...`);
 
+  const organized = useOrganizedBundle();
   const build = await buildEpisodeVideo({
     episode: s.episode,
     slug: s.script.slug,
     title: s.script.title,
     lines: s.script.lines,
     outRoot: outDir(),
+    workRoot: organized ? resolveRenderTempDir(getActiveChannel()) : undefined,
+    organizeByVideo: organized,
     language,
     voice: conf.video?.voice?.[language] || (typeof conf.video?.voice === "string" ? conf.video.voice : undefined),
     aspect,
@@ -146,6 +165,7 @@ export async function video(s) {
     ttsProvider: conf.video?.ttsProvider || "say",
   });
 
+  s.outputDir = build.outputDir;
   s.videoFile = build.videoFile;
   s.coverFile = build.coverFile;
   s.sheetFile = build.sheetFile;
@@ -176,6 +196,13 @@ export async function framecheck(s) {
     useLLM: true,
   });
   s.qa = qa;
+  if (s.outputDir) {
+    writeJSON(join(s.outputDir, "qa-report.json"), {
+      episode: s.episode,
+      checkedAt: new Date().toISOString(),
+      ...qa,
+    });
+  }
   if (!qa.pass) {
     throw new Error(`framecheck failed: ${qa.issues.join("; ")}`);
   }
@@ -197,9 +224,24 @@ export async function cover(s) {
     const tm = readJSON(s.timingFile || join(outDir(), "episodes", s.episode, "timing.json"), null);
     const ln = tm?.lines?.[Math.min(Math.max(0, r.coverLine), (tm?.lines?.length || 1) - 1)];
     const ts = ln ? (ln.start + ln.end) / 2 : 1.0;
-    s.coverFile = join(outDir(), `${s.episode}-cover.jpg`);
+    s.coverFile = join(s.outputDir || outDir(), `${s.episode}-cover.jpg`);
     extractCoverFrame(s.videoFile, s.coverFile, ts);
   } catch (e) { s.note("cover: frame extraction failed (" + e.message.slice(0, 80) + "), continuing without"); }
+  if (s.outputDir) {
+    writeJSON(join(s.outputDir, "metadata.json"), {
+      episode: s.episode,
+      slug: s.script?.slug,
+      language,
+      aspect: s.aspect || cfg().video?.aspect || "9:16",
+      ...r,
+      videoFile: s.videoFile,
+      coverFile: s.coverFile,
+      sheetFile: s.sheetFile,
+      srtFile: s.srtFile,
+      vttFile: s.vttFile,
+      updatedAt: new Date().toISOString(),
+    });
+  }
   s.note(`cover+caption: "${r.title}"`);
 }
 

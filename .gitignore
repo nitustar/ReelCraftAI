@@ -1,4 +1,8 @@
 data/
+generated-videos/
+models/
+.venv-tts/
 .env
 node_modules/
 .DS_Store
+.venv

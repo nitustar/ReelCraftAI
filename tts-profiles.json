@@ -1,0 +1,31 @@
+{
+  "provider": "kokoro",
+  "sampleRate": 24000,
+  "profiles": {
+    "narrator": {
+      "description": "Calm, steady narrator voice",
+      "en": { "voice": "am_michael", "langCode": "a", "speed": 1.0 },
+      "hi": { "voice": "hm_omega", "langCode": "h", "speed": 1.0 }
+    },
+    "boy": {
+      "description": "Energetic younger male character",
+      "en": { "voice": "am_puck", "langCode": "a", "speed": 1.08 },
+      "hi": { "voice": "hm_psi", "langCode": "h", "speed": 1.08 }
+    },
+    "girl": {
+      "description": "Expressive female character",
+      "en": { "voice": "af_heart", "langCode": "a", "speed": 1.02 },
+      "hi": { "voice": "hf_alpha", "langCode": "h", "speed": 1.03 }
+    },
+    "old_man": {
+      "description": "Measured elder male character",
+      "en": { "voice": "bm_george", "langCode": "b", "speed": 0.88 },
+      "hi": { "voice": "hm_omega", "langCode": "h", "speed": 0.85 }
+    },
+    "funny_character": {
+      "description": "Lively, upbeat comic character",
+      "en": { "voice": "af_bella", "langCode": "a", "speed": 1.14 },
+      "hi": { "voice": "hf_beta", "langCode": "h", "speed": 1.14 }
+    }
+  }
+}

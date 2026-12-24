@@ -6,16 +6,22 @@ import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 
 import {
+  ROOT,
   DATA,
   cfg,
   listChannels,
   setActiveChannel,
   channelDataDir,
+  resolveVideoOutputDir,
+  resolveRenderTempDir,
+  registerTestChannel,
+  unregisterTestChannel,
   hookBank,
   withFileLock,
   readJSON,
   writeJSON,
 } from "../lib/store.mjs";
+import { createUniqueOutputBundleDir } from "../lib/video/engine.mjs";
 import { enqueueJob, claimNextJob, failJob, completeJob, listJobs } from "../lib/queue.mjs";
 import { installSchedule, buildLaunchdPlist } from "../lib/schedule.mjs";
 import { redactSecrets } from "../lib/logger.mjs";
@@ -135,4 +141,48 @@ test("CLI channels and status commands work for default and Hindi channels", () 
   const st = execFileSync(process.execPath, ["agent.mjs", "status", "--channel", "bitsnlogic-hi"], { encoding: "utf8" });
   assert.match(st, /Channel: bitsnlogic-hi/);
   assert.match(st, /Lang: hi/);
+});
+
+test("resolveVideoOutputDir preserves macOS layout, defaults Windows to generated-videos, and supports overrides", () => {
+  const prevEnv = process.env.REELCRAFT_OUTPUT_DIR;
+  delete process.env.REELCRAFT_OUTPUT_DIR;
+  try {
+    assert.equal(resolveVideoOutputDir("default", { platform: "darwin" }), join(DATA, "out"));
+    assert.equal(
+      resolveVideoOutputDir("bitsnlogic-hi", { platform: "darwin" }),
+      join(DATA, "channels", "bitsnlogic-hi", "out")
+    );
+    assert.equal(resolveVideoOutputDir("default", { platform: "win32" }), join(ROOT, "generated-videos"));
+    assert.equal(
+      resolveVideoOutputDir("bitsnlogic-hi", { platform: "win32" }),
+      join(ROOT, "generated-videos", "bitsnlogic-hi")
+    );
+
+    const customDir = join(tmpdir(), "reelcraft-custom-out");
+    process.env.REELCRAFT_OUTPUT_DIR = customDir;
+    assert.equal(resolveVideoOutputDir("default", { platform: "win32" }), customDir);
+    assert.equal(resolveVideoOutputDir("bitsnlogic-hi", { platform: "darwin" }), join(customDir, "bitsnlogic-hi"));
+
+    registerTestChannel("isolated-out-test", join(tmpdir(), "reelcraft-iso-ch"));
+    assert.equal(resolveVideoOutputDir("isolated-out-test", { platform: "win32" }), join(tmpdir(), "reelcraft-iso-ch", "out"));
+    assert.equal(resolveRenderTempDir("default"), join(DATA, "tmp-render"));
+  } finally {
+    unregisterTestChannel("isolated-out-test");
+    rmSync(join(tmpdir(), "reelcraft-iso-ch"), { recursive: true, force: true });
+    if (prevEnv !== undefined) process.env.REELCRAFT_OUTPUT_DIR = prevEnv;
+    else delete process.env.REELCRAFT_OUTPUT_DIR;
+  }
+});
+
+test("createUniqueOutputBundleDir prevents overwriting existing video output folders", () => {
+  const dir = mkdtempSync(join(tmpdir(), "reelcraft-bundle-"));
+  try {
+    const first = createUniqueOutputBundleDir(dir, "e01-bleed-hole");
+    const second = createUniqueOutputBundleDir(dir, "e01-bleed-hole");
+    assert.equal(existsSync(first), true);
+    assert.equal(existsSync(second), true);
+    assert.notEqual(first, second);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

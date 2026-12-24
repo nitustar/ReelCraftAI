@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { DATA } from "../lib/store.mjs";
+import { DATA, resolveVideoOutputDir } from "../lib/store.mjs";
 import { openBrowser } from "../lib/platform.mjs";
 import { tokenPathFor } from "../lib/youtube.mjs";
 import { approveLocal, rejectLocal, checkApproval } from "../lib/telegram.mjs";
@@ -41,6 +41,20 @@ test("Dashboard enforces media path confinement and CSRF/Origin protection on PO
   assert.equal(isAllowedMediaPath(testImg), true);
   assert.equal(isAllowedMediaPath(join(DATA, "..", ".env")), false);
   assert.equal(isAllowedMediaPath("/etc/passwd"), false);
+
+  const customOut = join(DATA, "test-custom-out-" + Date.now());
+  const prevOutEnv = process.env.REELCRAFT_OUTPUT_DIR;
+  try {
+    process.env.REELCRAFT_OUTPUT_DIR = customOut;
+    mkdirSync(customOut, { recursive: true });
+    const testOutVid = join(resolveVideoOutputDir("default"), "sample.mp4");
+    writeFileSync(testOutVid, "fake-mp4");
+    assert.equal(isAllowedMediaPath(testOutVid), true);
+  } finally {
+    if (prevOutEnv !== undefined) process.env.REELCRAFT_OUTPUT_DIR = prevOutEnv;
+    else delete process.env.REELCRAFT_OUTPUT_DIR;
+    rmSync(customOut, { recursive: true, force: true });
+  }
 
   const srv = createDashboardServer(0);
   await new Promise((r) => srv.listen(0, "127.0.0.1", r));
